@@ -15,8 +15,9 @@ import { toPng } from "html-to-image";
 
 const OUTPUT_SIZE = 400;
 const BG_COLOR = "#FFFFFF";
-const BORDER_COLOR = "#E8E2D8";
+const BORDER_COLOR = "#F0EBE0";
 const BORDER_WIDTH = 8;
+const CORNER_RADIUS = 24;
 const JPEG_QUALITY = 0.88;
 
 /** blob:// URL → data: URL（读取 Blob，通过 FileReader 获得 base64） */
@@ -130,9 +131,27 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
   out.height = OUTPUT_SIZE;
   const octx = out.getContext("2d")!;
 
+  // 圆角路径（用于裁剪内容 + 白色背景 + 边框）
+  const roundedPath = () => {
+    octx.beginPath();
+    octx.moveTo(CORNER_RADIUS, 0);
+    octx.lineTo(OUTPUT_SIZE - CORNER_RADIUS, 0);
+    octx.arcTo(OUTPUT_SIZE, 0, OUTPUT_SIZE, CORNER_RADIUS, CORNER_RADIUS);
+    octx.lineTo(OUTPUT_SIZE, OUTPUT_SIZE - CORNER_RADIUS);
+    octx.arcTo(OUTPUT_SIZE, OUTPUT_SIZE, OUTPUT_SIZE - CORNER_RADIUS, OUTPUT_SIZE, CORNER_RADIUS);
+    octx.lineTo(CORNER_RADIUS, OUTPUT_SIZE);
+    octx.arcTo(0, OUTPUT_SIZE, 0, OUTPUT_SIZE - CORNER_RADIUS, CORNER_RADIUS);
+    octx.lineTo(0, CORNER_RADIUS);
+    octx.arcTo(0, 0, CORNER_RADIUS, 0, CORNER_RADIUS);
+    octx.closePath();
+  };
+  roundedPath();
+  octx.save();
+  octx.clip();
+
   // 白色背景
   octx.fillStyle = BG_COLOR;
-  octx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+  octx.fill();
 
   // 可用区域（留出边框）
   const innerPadding = BORDER_WIDTH * 2;
@@ -148,18 +167,13 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
     // 裁切内容区域，增加 13% 边距后再居中放置
     let cw = bounds.right - bounds.left + 1;
     let ch = bounds.bottom - bounds.top + 1;
-
-    // 以较长边为基准扩展 13%
     const pad = Math.max(cw, ch) * 0.13;
     cw += pad * 2;
     ch += pad * 2;
-
-    // 扩展后的包围盒可能超出原图 → clamp
     const srcLeft = Math.max(0, bounds.left - pad);
     const srcTop = Math.max(0, bounds.top - pad);
     const srcW = Math.min(cw, sourceImg.naturalWidth - srcLeft);
     const srcH = Math.min(ch, sourceImg.naturalHeight - srcTop);
-
     const scale = Math.min(usable / srcW, usable / srcH);
     const dw = srcW * scale;
     const dh = srcH * scale;
@@ -168,10 +182,12 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
     octx.drawImage(sourceImg, srcLeft, srcTop, srcW, srcH, dx, dy, dw, dh);
   }
 
-  // 浅米色边框
+  // 恢复变换层，重新画路径画边框
+  octx.restore();
+  roundedPath();
   octx.strokeStyle = BORDER_COLOR;
   octx.lineWidth = BORDER_WIDTH;
-  octx.strokeRect(BORDER_WIDTH / 2, BORDER_WIDTH / 2, OUTPUT_SIZE - BORDER_WIDTH, OUTPUT_SIZE - BORDER_WIDTH);
+  octx.stroke();
 
   return out.toDataURL("image/jpeg", JPEG_QUALITY);
 }
