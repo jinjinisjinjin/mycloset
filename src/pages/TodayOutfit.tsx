@@ -446,35 +446,35 @@ export default function TodayOutfit() {
 
         {/* Action buttons — right side */}
         <div
-          className="absolute right-3 z-10 flex flex-col gap-1.5"
-          style={{ top: 'max(5.5rem, 50%)', transform: 'translateY(-50%)' }}
+          className="absolute right-3 z-10 flex flex-col gap-2"
+          style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
         >
-          <button onClick={() => togglePanel("wardrobe")} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HangerIcon size={16} />
+          <button onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HangerIcon size={18} />
           </button>
-          <button onClick={() => togglePanel("history")} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HistoryIcon size={16} />
+          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HistoryIcon size={18} />
           </button>
-          <button onClick={() => togglePanel("recommend")} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <Sparkles size={16} />
+          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <Sparkles size={18} />
           </button>
-          <button data-keep-wardrobe onClick={handleUndo} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
-            <Undo2 size={16} />
+          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
+            <Undo2 size={18} />
           </button>
-          <button data-keep-wardrobe onClick={handleRedo} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
-            <Redo2 size={16} />
+          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
+            <Redo2 size={18} />
           </button>
-          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
-            <Heart size={16} fill={isFavorited ? "currentColor" : "none"} />
+          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
+            <Heart size={18} fill={isFavorited ? "currentColor" : "none"} />
           </button>
-          <button data-keep-wardrobe onClick={handleClearCanvas} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
-            <Trash2 size={16} />
+          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[35px] h-[35px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
+            <Trash2 size={18} />
           </button>
-          <button data-keep-wardrobe onClick={handleSaveOutfit} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <CheckSquare size={16} />
+          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[35px] h-[35px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <CheckSquare size={18} />
           </button>
-          <button onClick={handleOpenShare} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <Share2 size={16} />
+          <button onClick={handleOpenShare} className="min-h-0 w-[35px] h-[35px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <Share2 size={18} />
           </button>
         </div>
 
