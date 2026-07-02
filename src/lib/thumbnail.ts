@@ -145,15 +145,27 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
     const sh = sourceImg.naturalHeight * scale;
     octx.drawImage(sourceImg, (OUTPUT_SIZE - sw) / 2, (OUTPUT_SIZE - sh) / 2, sw, sh);
   } else {
-    // 裁切内容区域，居中放置
-    const cw = bounds.right - bounds.left + 1;
-    const ch = bounds.bottom - bounds.top + 1;
-    const scale = Math.min(usable / cw, usable / ch);
-    const dw = cw * scale;
-    const dh = ch * scale;
+    // 裁切内容区域，增加 13% 边距后再居中放置
+    let cw = bounds.right - bounds.left + 1;
+    let ch = bounds.bottom - bounds.top + 1;
+
+    // 以较长边为基准扩展 13%
+    const pad = Math.max(cw, ch) * 0.13;
+    cw += pad * 2;
+    ch += pad * 2;
+
+    // 扩展后的包围盒可能超出原图 → clamp
+    const srcLeft = Math.max(0, bounds.left - pad);
+    const srcTop = Math.max(0, bounds.top - pad);
+    const srcW = Math.min(cw, sourceImg.naturalWidth - srcLeft);
+    const srcH = Math.min(ch, sourceImg.naturalHeight - srcTop);
+
+    const scale = Math.min(usable / srcW, usable / srcH);
+    const dw = srcW * scale;
+    const dh = srcH * scale;
     const dx = (OUTPUT_SIZE - dw) / 2;
     const dy = (OUTPUT_SIZE - dh) / 2;
-    octx.drawImage(sourceImg, bounds.left, bounds.top, cw, ch, dx, dy, dw, dh);
+    octx.drawImage(sourceImg, srcLeft, srcTop, srcW, srcH, dx, dy, dw, dh);
   }
 
   // 浅米色边框
