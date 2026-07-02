@@ -72,8 +72,8 @@
   html { font-size: 17.5px; }
   .page-noscale { font-size: 16px; }
 
-  /* 操作按钮最小 44px — 小图标按钮可通过 btn-icon 豁免 */
-  button:not(.btn-icon):not([class*="text-[9px]"]):not([class*="text-[10px]"]):not([class*="text-[11px]"]) {
+  /* 操作按钮最小 44px — 小图标/自定义尺寸按钮豁免 */
+  button:not(.btn-icon):not([style*="min-height"]):not([style*="minHeight"]):not([class*="min-h-0"]):not([class*="text-[9px]"]):not([class*="text-[10px]"]):not([class*="text-[11px]"]) {
     min-height: 44px;
   }
 }
