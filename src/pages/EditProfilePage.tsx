@@ -90,7 +90,6 @@ export default function EditProfilePage() {
       setProfileState(updated);
       console.log("[编辑资料] 保存完成");
       toast({ title: "资料已保存" });
-      setTimeout(() => navigate('/profile'), 100);
     } catch (err: any) {
       console.error("[编辑资料] 保存失败，完整错误:", err, err?.message, err?.stack);
       toast({ title: "保存失败", description: err.message || "请重试", variant: "destructive" });
