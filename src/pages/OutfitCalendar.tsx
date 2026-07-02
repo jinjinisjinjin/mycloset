@@ -488,7 +488,7 @@ export default function OutfitCalendar() {
                     onChange={(v) => setQuickAddSeason(v)}
                     placeholder="季节"
                     direction="auto"
-                    triggerClassName={`rounded-full px-2.5 py-0.5 text-[11px] outline-none cursor-pointer transition-colors ${quickAddSeason ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    triggerClassName={`rounded-full px-3 py-1 text-[13px] outline-none cursor-pointer transition-colors ${quickAddSeason ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
                     items={[
                       { value: "春 🌸", label: "🌸 春" },
                       { value: "夏 ☀️", label: "☀️ 夏" },
@@ -501,7 +501,7 @@ export default function OutfitCalendar() {
                     onChange={(v) => setQuickAddScene(v)}
                     placeholder="场景"
                     direction="auto"
-                    triggerClassName={`rounded-full px-2.5 py-0.5 text-[11px] outline-none cursor-pointer transition-colors ${quickAddScene ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    triggerClassName={`rounded-full px-3 py-1 text-[13px] outline-none cursor-pointer transition-colors ${quickAddScene ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
                     items={quickAddAllScenes.map(s => ({ value: s, label: s }))}
                   />
                 </div>
@@ -523,9 +523,8 @@ export default function OutfitCalendar() {
                 <OutfitCanvas items={quickAddItems} onItemClick={item => setQuickAddItems(prev => prev.filter(i => i.id !== item.id))} />
               </div>
 
-              {/* Wardrobe — horizontal category tabs + filtered grid, matching TodayOutfit */}
+              {/* Wardrobe — horizontal category tabs + filtered grid */}
               <div className="px-3 pb-3">
-                <p className="text-[11px] font-medium text-muted-foreground mb-2">衣橱 · 点击添加</p>
                 {quickWardrobe.length === 0 ? (
                   <div className="text-center py-6"><p className="text-xs text-muted-foreground">衣橱为空，请先在数字衣橱添加衣物</p></div>
                 ) : (

@@ -555,8 +555,8 @@ export default function TodayOutfit() {
 
       {/* ── Scene & season bar ── */}
       <div className="shrink-0 pl-2 pr-12" style={{ paddingTop: 0 }}>
-        <div className="mx-auto rounded-2xl bg-neutral-100/60 flex gap-1.5 p-1.5" style={{ width: "93%" }}>
-          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 65%", paddingTop: 6, paddingBottom: 6 }}>
+        <div className="mx-auto rounded-2xl bg-neutral-100/60 flex gap-1.5 p-1" style={{ width: "93%" }}>
+          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 65%", paddingTop: 3, paddingBottom: 3 }}>
             <DropdownMenu
               value={scene}
               onChange={(v) => setScene(v)}
@@ -589,7 +589,7 @@ export default function TodayOutfit() {
               ]}
             />
           </div>
-          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 34%", paddingTop: 6, paddingBottom: 6 }}>
+          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 34%", paddingTop: 3, paddingBottom: 3 }}>
             <DropdownMenu
               value={season}
               onChange={(v) => setSeason(v)}

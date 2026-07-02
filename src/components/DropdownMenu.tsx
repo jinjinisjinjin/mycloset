@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 
 interface DropdownMenuProps {
   items: { value: string; label: string }[];
@@ -15,15 +15,19 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
   const [leaving, setLeaving] = useState(false);
   const [renderUp, setRenderUp] = useState(direction === "up");
   const containerRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const close = () => {
+  const close = useCallback(() => {
+    if (closeTimer.current) return; // 防重入
     setLeaving(true);
-    setTimeout(() => { setOpen(false); setLeaving(false); }, 100);
-  };
+    closeTimer.current = setTimeout(() => {
+      setOpen(false);
+      setLeaving(false);
+      closeTimer.current = null;
+    }, 120);
+  }, []);
 
-  const toggle = () => {
-    if (open) { close(); return; }
-    // auto 方向：按钮在上半屏 → 向下弹，按钮在下半屏 → 向上弹
+  const openMenu = useCallback(() => {
     if (direction === "auto") {
       const rect = containerRef.current?.getBoundingClientRect();
       if (rect) {
@@ -31,43 +35,57 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
         setRenderUp(rect.top > midScreen);
       }
     }
-    setOpen(true); setLeaving(false);
-  };
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+    setOpen(true);
+    setLeaving(false);
+  }, [direction]);
+
+  const toggle = useCallback(() => {
+    if (leaving) return; // 动效关闭中忽略点击
+    if (open) { close(); return; }
+    openMenu();
+  }, [open, leaving, close, openMenu]);
 
   useEffect(() => {
+    if (!open) return;
     const handler = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         close();
       }
     };
-    if (open) document.addEventListener("mousedown", handler);
+    document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
+  }, [open, close]);
 
   const currentLabel = items.find(i => i.value === value)?.label || placeholder;
   const isPlaceholder = !value;
 
   return (
     <div ref={containerRef} className="relative inline-flex flex-shrink-0">
-      {/* Trigger button — same appearance as original select */}
+      {/* Trigger button */}
       <button
-        onClick={toggle}
+        onClick={(e) => { e.stopPropagation(); toggle(); }}
         className={triggerClassName || `w-full py-1.5 text-center text-xs outline-none cursor-pointer transition-colors ${isPlaceholder ? "text-neutral-400" : "text-foreground"}`}
       >
         {currentLabel}
       </button>
 
-      {/* Dropdown */}
+      {/* Dropdown — 左对齐按钮，避免 transform 动画覆盖 translateX */}
       {open && (
         <div
-          className={`absolute left-1/2 -translate-x-1/2 z-[200] min-w-full rounded-[10px] bg-white border border-[#E0E0E0] py-1 ${
+          className={`absolute left-0 z-[200] min-w-full rounded-[10px] bg-white border border-[#E0E0E0] py-1 ${
             renderUp
               ? "bottom-[calc(100%+4px)]"
               : "top-[calc(100%+4px)]"
-          } ${
-            leaving ? "animate-dropdown-out" : "animate-dropdown-in"
-          }`}
+          } ${leaving ? "animate-dropdown-out" : "animate-dropdown-in"}`}
           style={{ boxShadow: "0px 4px 12px rgba(0,0,0,0.06)", maxHeight: "260px", overflowY: "auto" }}
+          onAnimationEnd={() => {
+            // 关闭动画完成后确保状态正确
+            if (leaving && closeTimer.current === null) {
+              setOpen(false);
+              setLeaving(false);
+            }
+          }}
         >
           {items.map(item => {
             const selected = value === item.value;
