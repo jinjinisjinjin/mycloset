@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
-import { loadWardrobe } from "@/lib/store";
+import { loadWardrobe, loadOutfits, type OutfitRecord } from "@/lib/store";
 
 const CATEGORY_COLORS = [
   "hsl(var(--primary))",
@@ -21,6 +21,17 @@ const SEASON_COLORS = [
   "hsl(210, 60%, 50%)",
 ];
 
+const STYLE_COLORS = [
+  "hsl(var(--primary))",
+  "hsl(24, 70%, 55%)",
+  "hsl(340, 60%, 55%)",
+  "hsl(200, 60%, 50%)",
+  "hsl(45, 70%, 50%)",
+  "hsl(170, 50%, 45%)",
+  "hsl(0, 50%, 55%)",
+  "hsl(142, 50%, 45%)",
+];
+
 // Map store categories to season buckets
 function toSeason(tempRange: [number, number] | undefined): string {
   if (!tempRange || tempRange.length < 2) return "春秋";
@@ -30,8 +41,28 @@ function toSeason(tempRange: [number, number] | undefined): string {
   return "春秋";
 }
 
-export default function WardrobeStats() {
+/** 从穿搭记录中统计场景/风格频次 */
+function computeStyleData(outfits: OutfitRecord[]) {
+  const map: Record<string, number> = {};
+  outfits.forEach((o) => {
+    const scene = o.scene?.trim();
+    if (!scene) return;
+    map[scene] = (map[scene] || 0) + 1;
+  });
+  const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((s, [, v]) => s + v, 0);
+  return { entries, total };
+}
+
+interface Props {
+  outfits?: OutfitRecord[];
+}
+
+export default function WardrobeStats({ outfits: outfitsProp }: Props) {
   const wardrobe = loadWardrobe();
+  const outfits = outfitsProp ?? loadOutfits();
+
+  const styleResult = useMemo(() => computeStyleData(outfits), [outfits]);
 
   const categoryData = useMemo(() => {
     const map: Record<string, number> = {};
@@ -58,6 +89,9 @@ export default function WardrobeStats() {
 
   const renderLabel = ({ name, percent }: { name: string; percent: number }) =>
     `${name} ${(percent * 100).toFixed(0)}%`;
+
+  const stylePieData = styleResult.entries.map(([k, v]) => ({ name: k, value: v }));
+  const topStyle = styleResult.entries[0];
 
   return (
     <div className="grid grid-cols-2 gap-3 mt-4">
@@ -125,6 +159,59 @@ export default function WardrobeStats() {
             </span>
           ))}
         </div>
+      </div>
+
+      {/* Style card — 最常穿风格 */}
+      <div className="glass-card p-3 flex flex-col items-center col-span-2">
+        <p className="text-xs font-semibold text-foreground mb-2">风格偏好</p>
+        {topStyle ? (
+          <div className="flex items-center gap-4 w-full justify-center">
+            {/* Highlight: top style */}
+            <div className="flex flex-col items-center">
+              <span className="text-2xl font-bold text-primary">
+                {topStyle[0]}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {((topStyle[1] / styleResult.total) * 100).toFixed(0)}%
+              </span>
+            </div>
+            {/* Mini pie for remaining */}
+            {stylePieData.length > 1 && (
+              <ResponsiveContainer width="140" height={100}>
+                <PieChart>
+                  <Pie
+                    data={stylePieData}
+                    dataKey="value"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={42}
+                    innerRadius={18}
+                    paddingAngle={2}
+                  >
+                    {stylePieData.map((_, i) => (
+                      <Cell key={i} fill={STYLE_COLORS[i % STYLE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+            {/* Legend */}
+            {stylePieData.length > 1 && (
+              <div className="flex flex-col gap-0.5">
+                {stylePieData.slice(0, 5).map((d, i) => (
+                  <span key={d.name} className="flex items-center gap-1 text-[9px] text-muted-foreground">
+                    <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ backgroundColor: STYLE_COLORS[i % STYLE_COLORS.length] }} />
+                    {d.name} {((d.value / styleResult.total) * 100).toFixed(0)}%
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground py-2">
+            暂无穿搭记录，在「今日穿搭」保存后解锁风格分析
+          </p>
+        )}
       </div>
     </div>
   );

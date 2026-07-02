@@ -337,7 +337,7 @@ export default function OutfitCalendar() {
       </div>
 
       {/* Wardrobe statistics */}
-      <WardrobeStats />
+      <WardrobeStats outfits={outfits} />
 
       {/* ── Date detail lightbox ── */}
       {selectedRecord && selectedRecord.thumbnail && (
