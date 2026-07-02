@@ -449,7 +449,7 @@ export default function TodayOutfit() {
           className="absolute right-[12px] z-10 flex flex-col gap-3"
           style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
         >
-          <button onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
             <HangerIcon size={20} />
           </button>
           <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
