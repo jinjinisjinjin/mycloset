@@ -79,8 +79,8 @@ export default function OutfitCalendar() {
 
   const handleDeleteOutfit = (date: string) => {
     const updated = outfits.filter(o => o.date !== date);
-    saveOutfits(updated);
-    window.location.reload();
+    setOutfits(updated);
+    saveOutfitsCloud(updated).then(() => {}).catch(() => {});
   };
 
   const handleDeleteFavorite = (favoritedAt: string) => {
