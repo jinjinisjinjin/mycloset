@@ -14,8 +14,9 @@ import { toPng } from "html-to-image";
  */
 
 const OUTPUT_SIZE = 400;
-const BG_COLOR_TOP = "#F0EFEA";
-const BG_COLOR_BOTTOM = "#F7F7F7";
+const BG_COLOR = "#FFFFFF";
+const BORDER_COLOR = "#E8E2D8";
+const BORDER_WIDTH = 8;
 const JPEG_QUALITY = 0.88;
 
 /** blob:// URL → data: URL（读取 Blob，通过 FileReader 获得 base64） */
@@ -118,7 +119,7 @@ function findContentBounds(img: HTMLImageElement): { left: number; top: number; 
 }
 
 /**
- * 将截图内容居中放置在 400×400 正方形画布上，四周填充渐变背景。
+ * 将截图内容居中放置在 400×400 正方形画布上，白色背景 + 浅米色边框。
  */
 async function cropToSquare(pngDataUrl: string): Promise<string> {
   const sourceImg = await loadImageFromDataUrl(pngDataUrl);
@@ -129,16 +130,17 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
   out.height = OUTPUT_SIZE;
   const octx = out.getContext("2d")!;
 
-  // 渐变背景
-  const gradient = octx.createLinearGradient(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-  gradient.addColorStop(0, BG_COLOR_TOP);
-  gradient.addColorStop(1, BG_COLOR_BOTTOM);
-  octx.fillStyle = gradient;
+  // 白色背景
+  octx.fillStyle = BG_COLOR;
   octx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+
+  // 可用区域（留出边框）
+  const innerPadding = BORDER_WIDTH * 2;
+  const usable = OUTPUT_SIZE - innerPadding;
 
   if (!bounds || bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
     // 无有效内容 → 整张图居中放置
-    const scale = Math.min(OUTPUT_SIZE / sourceImg.naturalWidth, OUTPUT_SIZE / sourceImg.naturalHeight) * 0.85;
+    const scale = Math.min(usable / sourceImg.naturalWidth, usable / sourceImg.naturalHeight) * 0.85;
     const sw = sourceImg.naturalWidth * scale;
     const sh = sourceImg.naturalHeight * scale;
     octx.drawImage(sourceImg, (OUTPUT_SIZE - sw) / 2, (OUTPUT_SIZE - sh) / 2, sw, sh);
@@ -146,15 +148,18 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
     // 裁切内容区域，居中放置
     const cw = bounds.right - bounds.left + 1;
     const ch = bounds.bottom - bounds.top + 1;
-    // 内容区域占输出画布的 80%（留 10% 边距）
-    const maxDim = OUTPUT_SIZE * 0.82;
-    const scale = Math.min(maxDim / cw, maxDim / ch);
+    const scale = Math.min(usable / cw, usable / ch);
     const dw = cw * scale;
     const dh = ch * scale;
     const dx = (OUTPUT_SIZE - dw) / 2;
     const dy = (OUTPUT_SIZE - dh) / 2;
     octx.drawImage(sourceImg, bounds.left, bounds.top, cw, ch, dx, dy, dw, dh);
   }
+
+  // 浅米色边框
+  octx.strokeStyle = BORDER_COLOR;
+  octx.lineWidth = BORDER_WIDTH;
+  octx.strokeRect(BORDER_WIDTH / 2, BORDER_WIDTH / 2, OUTPUT_SIZE - BORDER_WIDTH, OUTPUT_SIZE - BORDER_WIDTH);
 
   return out.toDataURL("image/jpeg", JPEG_QUALITY);
 }
