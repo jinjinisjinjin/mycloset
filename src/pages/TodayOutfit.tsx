@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Heart, Trash2 } from "lucide-react";
-import { captureOutfitThumbnail } from "@/lib/thumbnail";
+import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
 import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
@@ -321,7 +321,7 @@ export default function TodayOutfit() {
       // Favoriting — capture thumbnail + persist
       let thumb = shareThumbnail;
       if (!thumb) {
-        try { thumb = await captureOutfitThumbnail(); }
+        try { thumb = await generateOutfitThumbnail(); }
         catch { thumb = ''; }
       }
       const favs = loadFavorites();
@@ -368,7 +368,7 @@ export default function TodayOutfit() {
     // Capture canvas screenshot for share preview (no items grid)
     if (recommendedItems.length > 0) {
       try {
-        const thumb = await captureOutfitThumbnail();
+        const thumb = await generateOutfitThumbnail();
         setShareThumbnail(thumb);
       } catch { setShareThumbnail(""); }
     } else {
@@ -382,7 +382,7 @@ export default function TodayOutfit() {
     const ds = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     
     let thumbnail: string | undefined;
-    try { thumbnail = await captureOutfitThumbnail() || undefined; } catch { /* silent */ }
+    try { thumbnail = await generateOutfitThumbnail() || undefined; } catch { /* silent */ }
     
     const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: "default", season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();

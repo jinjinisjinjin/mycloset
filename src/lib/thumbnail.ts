@@ -1,27 +1,184 @@
 import { toPng } from "html-to-image";
 
 /**
- * Shared outfit-canvas screenshot utility.
- * All callers (save / favorite / share) produce the same output.
- * Captures the element at its natural DOM size (auto width, auto height),
- * pixelRatio 2 for sharpness on Retina displays.
+ * ── 统一穿搭缩略图生成 ──
+ *
+ * 所有调用方（保存/收藏/分享/日历）共用此函数，保证风格统一。
+ *
+ * 处理流程：
+ * 1. 将 DOM 内 blob:// 图片转为 data: URL（html-to-image 无法处理 blob://）
+ * 2. 调用 toPng 截取画布
+ * 3. 裁切内容区域（去除空白边缘）
+ * 4. 补全为正方形，渐变背景填充
+ * 5. 输出 400×400 JPEG data URL
  */
-const CAPTURE_PIXEL_RATIO = 2;
 
-export async function captureOutfitThumbnail(): Promise<string> {
-  const el = document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
-  if (!el) return "";
-  try {
-    // Small delay to ensure DOM layout is painted
-    await new Promise(r => setTimeout(r, 100));
-    const dataUrl = await toPng(el, {
-      backgroundColor: "#ffffff",
-      pixelRatio: CAPTURE_PIXEL_RATIO,
-      // Let the element's natural layout decide dimensions
-    });
-    return dataUrl;
-  } catch (e) {
-    console.error("[captureOutfitThumbnail] toPng failed:", e);
+const OUTPUT_SIZE = 400;
+const BG_COLOR_TOP = "#F0EFEA";
+const BG_COLOR_BOTTOM = "#F7F7F7";
+const JPEG_QUALITY = 0.88;
+
+/** blob:// URL → data: URL（读取 Blob，通过 FileReader 获得 base64） */
+async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
+  const resp = await fetch(blobUrl);
+  const blob = await resp.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** 将所有 blob:// src 替换为 data: URL，返回还原函数 */
+async function fixBlobImages(el: HTMLElement): Promise<() => void> {
+  const imgs = el.querySelectorAll<HTMLImageElement>("img");
+  const rollback: [HTMLImageElement, string][] = [];
+  for (const img of imgs) {
+    if (img.src.startsWith("blob:")) {
+      try {
+        const dataUrl = await blobUrlToDataUrl(img.src);
+        rollback.push([img, img.src]);
+        img.src = dataUrl;
+      } catch {
+        // 该图片无法转换 → 跳过（还原时也不影响）
+      }
+    }
+  }
+  return () => {
+    for (const [img, orig] of rollback) {
+      img.src = orig;
+    }
+  };
+}
+
+/** 从 data URL 创建 Image */
+function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * 扫描图片像素，找出非背景色的内容包围盒。
+ * 背景判定：亮度 > 240 且饱和度 < 10% 视为空白。
+ */
+function findContentBounds(img: HTMLImageElement): { left: number; top: number; right: number; bottom: number } | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+  let minX = canvas.width, minY = canvas.height, maxX = 0, maxY = 0;
+  let hasContent = false;
+
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const i = (y * canvas.width + x) * 4;
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      if (a < 20) continue;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+      if (lum > 245 && sat < 0.08) continue; // 接近白色的纯白/浅灰背景
+      hasContent = true;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  return hasContent ? { left: minX, top: minY, right: maxX, bottom: maxY } : null;
+}
+
+/**
+ * 将截图内容居中放置在 400×400 正方形画布上，四周填充渐变背景。
+ */
+async function cropToSquare(pngDataUrl: string): Promise<string> {
+  const sourceImg = await loadImageFromDataUrl(pngDataUrl);
+  const bounds = findContentBounds(sourceImg);
+
+  const out = document.createElement("canvas");
+  out.width = OUTPUT_SIZE;
+  out.height = OUTPUT_SIZE;
+  const octx = out.getContext("2d")!;
+
+  // 渐变背景
+  const gradient = octx.createLinearGradient(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+  gradient.addColorStop(0, BG_COLOR_TOP);
+  gradient.addColorStop(1, BG_COLOR_BOTTOM);
+  octx.fillStyle = gradient;
+  octx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+
+  if (!bounds || bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
+    // 无有效内容 → 整张图居中放置
+    const scale = Math.min(OUTPUT_SIZE / sourceImg.naturalWidth, OUTPUT_SIZE / sourceImg.naturalHeight) * 0.85;
+    const sw = sourceImg.naturalWidth * scale;
+    const sh = sourceImg.naturalHeight * scale;
+    octx.drawImage(sourceImg, (OUTPUT_SIZE - sw) / 2, (OUTPUT_SIZE - sh) / 2, sw, sh);
+  } else {
+    // 裁切内容区域，居中放置
+    const cw = bounds.right - bounds.left + 1;
+    const ch = bounds.bottom - bounds.top + 1;
+    // 内容区域占输出画布的 80%（留 10% 边距）
+    const maxDim = OUTPUT_SIZE * 0.82;
+    const scale = Math.min(maxDim / cw, maxDim / ch);
+    const dw = cw * scale;
+    const dh = ch * scale;
+    const dx = (OUTPUT_SIZE - dw) / 2;
+    const dy = (OUTPUT_SIZE - dh) / 2;
+    octx.drawImage(sourceImg, bounds.left, bounds.top, cw, ch, dx, dy, dw, dh);
+  }
+
+  return out.toDataURL("image/jpeg", JPEG_QUALITY);
+}
+
+/**
+ * 统一缩略图生成入口。
+ *
+ * @param canvasElement - 画布 DOM 元素引用（可选，默认查找 [data-outfit-canvas]）
+ * @returns JPEG data URL，失败返回空字符串
+ */
+export async function generateOutfitThumbnail(
+  canvasElement?: HTMLElement | null
+): Promise<string> {
+  const el = canvasElement || document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
+  if (!el) {
+    console.warn("[generateOutfitThumbnail] 未找到画布元素");
     return "";
   }
+
+  // 修复 blob:// → data: URL
+  const restore = await fixBlobImages(el);
+
+  try {
+    // 等待布局稳定
+    await new Promise((r) => setTimeout(r, 80));
+    const pngDataUrl = await toPng(el, {
+      backgroundColor: "#ffffff",
+      pixelRatio: 2,
+    });
+    if (!pngDataUrl) return "";
+
+    // 裁切为正方形缩略图
+    return await cropToSquare(pngDataUrl);
+  } catch (e) {
+    console.error("[generateOutfitThumbnail] 截图失败:", e);
+    return "";
+  } finally {
+    restore();
+  }
 }
+
+/**
+ * @deprecated 使用 generateOutfitThumbnail 替代。
+ * 保留此别名以兼容遗留调用方。
+ */
+export const captureOutfitThumbnail = generateOutfitThumbnail;

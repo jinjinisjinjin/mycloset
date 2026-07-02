@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare 
 import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
 import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
 import DropdownMenu from "@/components/DropdownMenu";
-import { captureOutfitThumbnail } from "@/lib/thumbnail";
+import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import WardrobeStats from "@/components/WardrobeStats";
 import CachedImage from "@/components/CachedImage";
@@ -37,7 +37,7 @@ export default function OutfitCalendar() {
     if (quickAddItems.length === 0) return;
     setQuickAddSaving(true);
     try {
-      const thumb = await captureOutfitThumbnail();
+      const thumb = await generateOutfitThumbnail();
       const r: OutfitRecord = {
         date: quickAddDate,
         items: [...quickAddItems],
@@ -61,7 +61,7 @@ export default function OutfitCalendar() {
 
   // ── 云端加载穿搭 + 收藏 ──
   useEffect(() => {
-    getOutfits().then(d => { const sorted = [...d].sort((a,b) => b.date.localeCompare(a.date)); setOutfits(sorted); }).catch(() => setOutfits(loadOutfits()));
+    getOutfits().then(d => { setOutfits([...d].sort((a,b) => b.date.localeCompare(a.date))); }).catch(() => setOutfits(loadOutfits()));
     getFavorites().then(d => setFavorites(d)).catch(() => setFavorites(loadFavorites()));
   }, []);
   const year = currentDate.getFullYear();
