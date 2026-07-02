@@ -1,0 +1,223 @@
+/**
+ * ── 图片本地缓存层 (IndexedDB) ──
+ *
+ * 功能：
+ * - 缓存云端图片到本地 IndexedDB，离线可秒开
+ * - 按 LRU 策略自动清理，低存储空间时淘汰旧缓存
+ * - 删除衣物时同步清理对应缓存
+ */
+
+const DB_NAME = "closet_image_cache";
+const DB_VERSION = 1;
+const STORE_NAME = "images";
+const MAX_CACHE_MB = 50; // 最大缓存 50MB
+const LOW_STORAGE_WARN_MB = 5; // 低于 5MB 触发清理
+
+interface CacheEntry {
+  key: string;       // 缓存键（与云端路径对应）
+  blob: Blob;        // 图片二进制
+  timestamp: number; // 最后访问时间
+  size: number;      // 字节数
+}
+
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: "key" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** 保存图片到缓存 */
+export async function cacheImage(key: string, blob: Blob): Promise<void> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    store.put({ key, blob, timestamp: Date.now(), size: blob.size });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) {
+    console.warn("[imageCache] 缓存写入失败:", e);
+  }
+}
+
+/** 从缓存读取图片，返回 Object URL */
+export async function getCachedImage(key: string): Promise<string | null> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+    const entry = await new Promise<CacheEntry | undefined>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (!entry) return null;
+
+    // 更新时间戳
+    updateTimestamp(key).catch(() => {});
+
+    return URL.createObjectURL(entry.blob);
+  } catch {
+    return null;
+  }
+}
+
+/** 更新访问时间戳 */
+async function updateTimestamp(key: string): Promise<void> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const entry = await new Promise<CacheEntry | undefined>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    if (entry) {
+      entry.timestamp = Date.now();
+      store.put(entry);
+    }
+    db.close();
+  } catch {}
+}
+
+/** 删除指定缓存 */
+export async function removeCachedImage(key: string): Promise<void> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete(key);
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve(); // 忽略删除错误
+    });
+    db.close();
+  } catch {}
+}
+
+/** 按 key 前缀批量删除（如删除某衣物的所有变体） */
+export async function removeCachedImagesByPrefix(prefix: string): Promise<void> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const keys = await new Promise<string[]>((resolve, reject) => {
+      const req = store.getAllKeys();
+      req.onsuccess = () => resolve(req.result as string[]);
+      req.onerror = () => reject(req.error);
+    });
+    keys.filter(k => k.startsWith(prefix)).forEach(k => store.delete(k));
+    db.close();
+  } catch {}
+}
+
+/** 估算当前缓存总大小 (MB) */
+async function getCacheSizeMB(): Promise<number> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+    const entries = await new Promise<CacheEntry[]>((resolve, reject) => {
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    const total = entries.reduce((sum, e) => sum + (e.size || 0), 0);
+    return total / (1024 * 1024);
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * LRU 淘汰：删除最旧未访问的缓存，直到低于目标大小 (MB)。
+ */
+async function evictLRU(targetMB: number): Promise<void> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+
+    const entries = await new Promise<CacheEntry[]>((resolve, reject) => {
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    // 按时间戳升序（最旧的在前）
+    entries.sort((a, b) => a.timestamp - b.timestamp);
+
+    let currentSize = entries.reduce((s, e) => s + e.size, 0);
+    const targetBytes = targetMB * 1024 * 1024;
+
+    for (const entry of entries) {
+      if (currentSize <= targetBytes) break;
+      store.delete(entry.key);
+      currentSize -= entry.size;
+      console.log(`[imageCache] LRU 淘汰: ${entry.key}`);
+    }
+
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    db.close();
+  } catch (e) {
+    console.warn("[imageCache] LRU 淘汰失败:", e);
+  }
+}
+
+/**
+ * 写入前自动检查空间，必要时触发 LRU 淘汰。
+ */
+export async function ensureCacheSpace(neededBytes: number): Promise<void> {
+  const currentMB = await getCacheSizeMB();
+  const neededMB = neededBytes / (1024 * 1024);
+  if (currentMB + neededMB > MAX_CACHE_MB) {
+    console.log(`[imageCache] 缓存空间不足 (${currentMB.toFixed(1)}MB)，触发 LRU 淘汰`);
+    await evictLRU(MAX_CACHE_MB - neededMB - 2);
+  }
+}
+
+/**
+ * 检查可用存储空间 (navigator.storage)，低于阈值时淘汰。
+ * 注意：Safari 可能不支持 navigator.storage.estimate()。
+ */
+export async function checkStoragePressure(): Promise<void> {
+  try {
+    if ("storage" in navigator && "estimate" in navigator.storage) {
+      const est = await navigator.storage.estimate();
+      if (est.quota && est.usage) {
+        const remainingMB = (est.quota - est.usage) / (1024 * 1024);
+        if (remainingMB < LOW_STORAGE_WARN_MB) {
+          console.log(`[imageCache] 存储空间紧张 (剩余 ${remainingMB.toFixed(1)}MB)，触发 LRU 淘汰`);
+          await evictLRU(remainingMB - 1);
+        }
+      }
+    }
+  } catch {}
+}
+
+/** 从 URL 生成缓存 key：提取 path 部分 */
+export function cacheKeyFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    // 去掉 query params，只用 path
+    return u.pathname.replace(/^\//, "").replace(/\//g, "_");
+  } catch {
+    return url.replace(/[^a-zA-Z0-9_-]/g, "_").slice(-80);
+  }
+}

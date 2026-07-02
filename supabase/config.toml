@@ -1,0 +1,19 @@
+project_id = "reuwxtgthqnmjagmhrqa"
+
+[functions.generate-avatar]
+verify_jwt = false
+
+[functions.process-clothing-image]
+verify_jwt = false
+
+[functions.render-3d-clothing]
+verify_jwt = false
+
+[functions.segment-clothing-image]
+verify_jwt = false
+
+[functions.dress-digital-human]
+verify_jwt = false
+
+[functions.recommend-outfit]
+verify_jwt = false

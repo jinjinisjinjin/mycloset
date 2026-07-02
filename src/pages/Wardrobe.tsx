@@ -1,0 +1,1303 @@
+import { useState, useRef, useEffect } from "react";
+import { processClothingImage } from "@/lib/processClothing";
+import { Plus, Trash2, Eye, EyeOff, Link, Search, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
+import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories } from "@/lib/store";
+import { syncInsert, syncDelete, syncUpdate } from "@/lib/sync";
+import { removeCachedImagesByPrefix } from "@/lib/imageCache";
+import { uploadToStorage } from "@/lib/storage";
+import { preprocessImage } from "@/lib/imagePreprocess";
+import { useApp } from "@/contexts/AppContext";
+import ItemDetailModal from "@/components/ItemDetailModal";
+import ItemEditModal from "@/components/ItemEditModal";
+import ImageLightbox from "@/components/ImageLightbox";
+import CropModal from "@/components/CropModal";
+import YearMonthPicker from "@/components/YearMonthPicker";
+import { toast } from "@/hooks/use-toast";
+import { safeSetItem } from "@/lib/storageGuard";
+import CachedImage from "@/components/CachedImage";
+
+const WalletIcon = () => (
+  <svg width="34" height="34" viewBox="0 0 40 40" fill="none" className="shrink-0">
+    <rect x="3" y="10" width="30" height="20" rx="5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M3 16.5 C3 16.5 10 14.5 17 15.5 C24 16.5 33 16.5 33 16.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <circle cx="27" cy="20.5" r="2.5" stroke="currentColor" strokeWidth="1.4" />
+    <circle cx="27" cy="20.5" r="1" fill="currentColor" opacity="0.5" />
+  </svg>
+);
+
+export default function Wardrobe() {
+  const { settings, togglePriceVisible } = useApp();
+  const [items, setItems] = useState<ClothingItem[]>(loadWardrobe());
+  const [activeCategory, setActiveCategory] = useState("全部");
+  const [showAdd, setShowAdd] = useState(false);
+  const [addMode, setAddMode] = useState<"image" | "link">("image");
+  const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [editItem, setEditItem] = useState<ClothingItem | null>(null);
+  const [categories, setCategories] = useState<string[]>(getAllCategories());
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const addFormRef = useRef<HTMLDivElement>(null);
+  const addBtnRef = useRef<HTMLButtonElement>(null);
+
+  const [newCategory, setNewCategory] = useState("");
+  const [newTags, setNewTags] = useState<string[]>([]);
+  const [newPrice, setNewPrice] = useState("");
+  const [newNotes, setNewNotes] = useState("");
+  const [newImage, setNewImage] = useState("");
+  const [newLink, setNewLink] = useState("");
+  const [newSize, setNewSize] = useState<string[]>([]);
+  const [newMaterial, setNewMaterial] = useState<string[]>([]);
+  const [newSeason, setNewSeason] = useState<string[]>([]);
+  const [newScene, setNewScene] = useState<string[]>([]);
+  const [newPurchaseDate, setNewPurchaseDate] = useState("");
+  // 自定义选项输入
+  const [customCatInput, setCustomCatInput] = useState("");
+  const [customMatInput, setCustomMatInput] = useState("");
+  const [customSceneInput, setCustomSceneInput] = useState("");
+  const [showCatInput, setShowCatInput] = useState(false);
+  const [showMatInput, setShowMatInput] = useState(false);
+  const [showSceneInput, setShowSceneInput] = useState(false);
+  const [uploadedPreviews, setUploadedPreviews] = useState<string[]>([]);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingIndex, setProcessingIndex] = useState(-1);
+  const [processingResults, setProcessingResults] = useState<Array<{ url: string; transparentUrl?: string }>>([]);
+  const [newRendered3dUrl, setNewRendered3dUrl] = useState("");
+  const [cropImageUrl, setCropImageUrl] = useState("");
+  const [cropRect, setCropRect] = useState({ x: 50, y: 50, w: 600, h: 600 });
+  const [cropping, setCropping] = useState(false);
+  const [cropDrag, setCropDrag] = useState<"move" | "resize" | null>(null);
+  const [cropQueueIndex, setCropQueueIndex] = useState(0);
+  const [croppedFinalUrls, setCroppedFinalUrls] = useState<Array<{ url: string; transparentUrl?: string }>>([]);
+  // ── 批量分类模式 ──
+  const [batchClassifyMode, setBatchClassifyMode] = useState(false);
+  const currentBatchTransparentRef = useRef<string | undefined>(undefined);
+  const batchAccumulatorRef = useRef<ClothingItem[]>([]);
+  // ── 模型下载进度 ──
+  const [modelDownloading, setModelDownloading] = useState(false);
+  const [modelProgress, setModelProgress] = useState({ pct: 0, stage: "" });
+  const [modelError, setModelError] = useState(false);
+  // ── 上传限制 ──
+  const MAX_UPLOAD = 15;
+  const SUGGEST_UPLOAD = 10;
+  const [overLimitToast, setOverLimitToast] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
+  const [showSuggestDialog, setShowSuggestDialog] = useState(false);
+  const cropStartRef = useRef({ x: 0, y: 0, rect: { x: 50, y: 50, w: 600, h: 600 } });
+  const cropCanvasRef = useRef<HTMLCanvasElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+
+  useEffect(() => {
+    if (!showAdd || cropping || batchClassifyMode) return;
+    const handler = (e: MouseEvent) => {
+      if (addFormRef.current && !addFormRef.current.contains(e.target as Node)
+          && addBtnRef.current && !addBtnRef.current.contains(e.target as Node)) {
+        setShowAdd(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showAdd, cropping]);
+
+  const handleAddCategory = () => {
+    const name = newCategoryName.trim();
+    if (!name || categories.includes(name)) return;
+    const customs = loadCustomCategories();
+    saveCustomCategories([...customs, name]);
+    setCategories(getAllCategories());
+    setNewCategoryName("");
+  };
+
+  const handleDeleteCategory = (cat: string) => {
+    if (cat === "全部") return;
+    const customs = loadCustomCategories();
+    const defaults = [...DEFAULT_WARDROBE_CATEGORIES] as string[];
+    if (defaults.includes(cat)) {
+      const deletedDefaults = [...getDeletedDefaultCategories()];
+      if (!deletedDefaults.includes(cat)) {
+        deletedDefaults.push(cat);
+        safeSetItem(`sk_deleted_default_categories_${loadProfile().id}`, JSON.stringify(deletedDefaults));
+      }
+    } else {
+      saveCustomCategories(customs.filter(c => c !== cat));
+    }
+    setCategories(getAllCategories());
+    if (activeCategory === cat) setActiveCategory("全部");
+  };
+
+  const filtered = activeCategory === "全部" ? items : items.filter(i => i.category === activeCategory);
+  const totalSpent = items.reduce((sum, i) => sum + (i.price || 0), 0);
+
+  const toggleTag = (tag: string) => {
+    setNewTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
+  };
+
+  const toggleSize = (s: string) => setNewSize(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+  const toggleMaterial = (m: string) => setNewMaterial(prev => prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m]);
+  const toggleSeason = (s: string) => setNewSeason(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+  const toggleScene = (s: string) => setNewScene(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+
+  const readFiles = (files: File[]) => {
+    const readers = files.map(
+      (file) =>
+        new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => resolve(ev.target?.result as string);
+          reader.readAsDataURL(file);
+        })
+    );
+    Promise.all(readers).then((results) => {
+      setUploadedPreviews((prev) => [...prev, ...results]);
+    });
+  };
+
+  const handleMultiImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const fileArray = Array.from(files);
+    const totalAfter = uploadedPreviews.length + fileArray.length;
+
+    // 上限：15 张
+    if (totalAfter > MAX_UPLOAD) {
+      setOverLimitToast(`最多支持一次上传 ${MAX_UPLOAD} 张图片，请重新选择。`);
+      setTimeout(() => setOverLimitToast(null), 3000);
+      // 清空 input 以便用户重新选择同一批文件
+      e.target.value = "";
+      return;
+    }
+
+    // 建议：10-15 张
+    if (fileArray.length > SUGGEST_UPLOAD || totalAfter > SUGGEST_UPLOAD) {
+      setPendingFiles(fileArray);
+      setShowSuggestDialog(true);
+      e.target.value = "";
+      return;
+    }
+
+    // < 10 张直接读
+    readFiles(fileArray);
+    e.target.value = "";
+  };
+
+  const confirmSuggestUpload = () => {
+    if (pendingFiles) readFiles(pendingFiles);
+    setPendingFiles(null);
+    setShowSuggestDialog(false);
+  };
+
+  const cancelSuggestUpload = () => {
+    setPendingFiles(null);
+    setShowSuggestDialog(false);
+  };
+
+  const removePreview = (index: number) => {
+    setUploadedPreviews((prev) => {
+      const next = [...prev];
+      next.splice(index, 1);
+      return next;
+    });
+  };
+
+  /**
+   * 批量处理：AI 抠图 → 逐张裁剪队列
+   */
+  const processImage = async () => {
+    if (uploadedPreviews.length === 0) {
+      toast({ title: "请先上传衣物照片" });
+      return;
+    }
+
+    const total = uploadedPreviews.length;
+    const modelDownloaded = localStorage.getItem("ai_model_downloaded") === "true";
+
+    if (!modelDownloaded) {
+      setModelDownloading(true);
+      setModelError(false);
+      setModelProgress({ pct: 0, stage: "准备下载抠图引擎..." });
+    }
+
+    setIsProcessing(true);
+    setProcessingIndex(0);
+    const results: string[] = [];
+    const transparentMap = new Map<number, string>();
+
+    try {
+      for (let i = 0; i < total; i++) {
+        setProcessingIndex(i);
+        try {
+          const r = await processClothingImage(uploadedPreviews[i], {
+            onProgress: (stage) => console.log(`[Wardrobe] ${stage} ${i + 1}/${total}`),
+            onModelProgress: (key, loaded, totalBytes) => {
+              const pct = totalBytes > 0 ? Math.round((loaded / totalBytes) * 100) : 0;
+              setModelProgress({ pct, stage: key === "fetch:progress" ? "正在下载模型..." : key });
+              if ((key === "compute:inference" || loaded >= totalBytes - 100) && !modelDownloaded) {
+                setModelDownloading(false);
+              }
+            },
+          });
+          if (!modelDownloaded) {
+            safeSetItem("ai_model_downloaded", "true");
+          }
+          results.push({ url: r.whiteBgUrl, transparentUrl: r.transparentUrl });
+        } catch (err: any) {
+          console.error(`处理失败 [${i + 1}/${total}]:`, err);
+          toast({ title: `第 ${i + 1} 张抠图失败，已跳过`, variant: "destructive" });
+          results.push({ url: "", transparentUrl: undefined });
+        }
+      }
+    } catch (outerErr) {
+      console.error("[Wardrobe] 模型加载失败", outerErr);
+      setModelDownloading(false);
+      setModelError(true);
+      setIsProcessing(false);
+      setProcessingIndex(-1);
+      toast({ title: "模型加载失败", description: "请检查网络后重试", variant: "destructive" });
+      return;
+    }
+
+    setModelDownloading(false);
+    setProcessingIndex(-1);
+    setIsProcessing(false);
+
+    const goodResults = results.filter((r) => r.url !== "");
+    if (goodResults.length === 0) {
+      toast({ title: "处理失败", description: "所有图片抠图均失败，请重试", variant: "destructive" });
+      return;
+    }
+
+    // 启动裁剪队列：第一张进裁剪弹窗
+    setProcessingResults(goodResults);
+    setCroppedFinalUrls([]);
+    setCropQueueIndex(0);
+    setCropImageUrl(goodResults[0].url);
+    setUploadedPreviews([]);
+    setCropping(true);
+  };
+
+  /**
+   * 将透明背景的图片合成到纯白画布上，生成电商展示图
+   */
+  const compositeOnWhite = (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const canvas = document.createElement("canvas");
+        canvas.width = 1024;
+        canvas.height = 1024;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+
+        // 纯白背景
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 计算等比缩放，居中放置，占用画布 75-80%
+        const maxRatio = 0.75;
+        const scale = Math.min(
+          (canvas.width * maxRatio) / img.width,
+          (canvas.height * maxRatio) / img.height
+        );
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        const dx = (canvas.width - dw) / 2;
+        const dy = (canvas.height - dh) / 2;
+
+        ctx.drawImage(img, dx, dy, dw, dh);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("图片合成失败"));
+      };
+      img.src = url;
+    });
+  };
+
+  /** OOM 回退：将图片压缩到极小尺寸（300px），给 WASM 最后一次机会 */
+  const compressToTiny = (dataUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const scale = 300 / Math.max(img.width, img.height);
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.7));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  };
+
+  /**
+   * 裁剪拖拽处理
+   */
+  const getCropEventPos = (e: React.MouseEvent | React.TouchEvent) => {
+    const canvas = cropCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    if ("touches" in e) {
+      return {
+        x: (e.touches[0].clientX - rect.left) * scaleX,
+        y: (e.touches[0].clientY - rect.top) * scaleY,
+      };
+    }
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const handleCropStart = (e: React.MouseEvent | React.TouchEvent) => {
+    const pos = getCropEventPos(e);
+    const { x, y, w, h } = cropRect;
+    const edgeMargin = 20;
+    if (pos.x > x + w - edgeMargin && pos.y > y + h - edgeMargin) {
+      setCropDrag("resize");
+    } else {
+      setCropDrag("move");
+    }
+    cropStartRef.current = { x: pos.x, y: pos.y, rect: { ...cropRect } };
+    try { e.preventDefault(); } catch {}
+  };
+
+  const handleCropMove = (e: React.MouseEvent | React.TouchEvent) => {
+    if (!cropDrag) return;
+    const pos = getCropEventPos(e);
+    const start = cropStartRef.current;
+    const dx = pos.x - start.x;
+    const dy = pos.y - start.y;
+    const canvas = cropCanvasRef.current!;
+    const cw = canvas.width, ch = canvas.height;
+
+    if (cropDrag === "move") {
+      setCropRect({
+        x: Math.max(0, Math.min(start.rect.x + dx, cw - start.rect.w)),
+        y: Math.max(0, Math.min(start.rect.y + dy, ch - start.rect.h)),
+        w: start.rect.w,
+        h: start.rect.h,
+      });
+    } else if (cropDrag === "resize") {
+      const nw = Math.max(60, Math.min(start.rect.w + dx, cw - start.rect.x));
+      const nh = Math.max(60, Math.min(start.rect.h + dy, ch - start.rect.y));
+      setCropRect({ ...start.rect, w: nw, h: nh });
+    }
+    try { e.preventDefault(); } catch {}
+  };
+
+  const handleCropEnd = () => {
+    setCropDrag(null);
+  };
+
+  /**
+   * 应用裁剪：从画布中裁出选定区域，重新合成到纯白背景
+   */
+  const applyCrop = (): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const srcCanvas = document.createElement("canvas");
+        srcCanvas.width = img.width;
+        srcCanvas.height = img.height;
+        const srcCtx = srcCanvas.getContext("2d", { willReadFrequently: true })!;
+        srcCtx.drawImage(img, 0, 0);
+
+        const { x, y, w, h } = cropRect;
+        // 从源画布裁出选定区域
+        const croppedData = srcCtx.getImageData(x, y, w, h);
+
+        // 智能裁剪：去除裁剪区域内的多余透明边缘
+        let top = 0, bottom = h, left = 0, right = w;
+        const pixels = croppedData.data;
+
+        // 从上往下找第一个不透明的像素
+        for (let row = 0; row < h; row++) {
+          let hasContent = false;
+          for (let col = 0; col < w; col++) {
+            if (pixels[(row * w + col) * 4 + 3] > 30) { hasContent = true; break; }
+          }
+          if (hasContent) { top = row; break; }
+        }
+        // 从下往上
+        for (let row = h - 1; row >= 0; row--) {
+          let hasContent = false;
+          for (let col = 0; col < w; col++) {
+            if (pixels[(row * w + col) * 4 + 3] > 30) { hasContent = true; break; }
+          }
+          if (hasContent) { bottom = row; break; }
+        }
+        // 从左往右
+        for (let col = 0; col < w; col++) {
+          let hasContent = false;
+          for (let row = 0; row < h; row++) {
+            if (pixels[(row * w + col) * 4 + 3] > 30) { hasContent = true; break; }
+          }
+          if (hasContent) { left = col; break; }
+        }
+        // 从右往左
+        for (let col = w - 1; col >= 0; col--) {
+          let hasContent = false;
+          for (let row = 0; row < h; row++) {
+            if (pixels[(row * w + col) * 4 + 3] > 30) { hasContent = true; break; }
+          }
+          if (hasContent) { right = col; break; }
+        }
+
+        const contentW = right - left + 1;
+        const contentH = bottom - top + 1;
+
+        // 重新合成到纯白 1024×1024 画布
+        const destCanvas = document.createElement("canvas");
+        destCanvas.width = 1024;
+        destCanvas.height = 1024;
+        const destCtx = destCanvas.getContext("2d", { willReadFrequently: true })!;
+        destCtx.fillStyle = "#FFFFFF";
+        destCtx.fillRect(0, 0, 1024, 1024);
+
+        // 等比缩放 + 居中
+        const maxRatio = 0.80;
+        const scale = Math.min(
+          (destCanvas.width * maxRatio) / contentW,
+          (destCanvas.height * maxRatio) / contentH
+        );
+        const dw = contentW * scale;
+        const dh = contentH * scale;
+        const dx = (destCanvas.width - dw) / 2;
+        const dy = (destCanvas.height - dh) / 2;
+
+        // 从源裁出内容区域
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = contentW;
+        tempCanvas.height = contentH;
+        const tempCtx = tempCanvas.getContext("2d", { willReadFrequently: true })!;
+        tempCtx.putImageData(srcCtx.getImageData(x + left, y + top, contentW, contentH), 0, 0);
+
+        destCtx.drawImage(tempCanvas, dx, dy, dw, dh);
+        resolve(destCanvas.toDataURL("image/png"));
+      };
+      img.onerror = () => reject(new Error("裁剪失败"));
+      img.src = cropImageUrl;
+    });
+  };
+
+  /** 裁剪确认 → 进入分类编辑步骤 */
+  const confirmCrop = async () => {
+    setIsProcessing(true);
+    try {
+      const finalUrl = await applyCrop();
+      const queue = processingResults.filter((r) => r.url !== "");
+      const currentItem = queue[cropQueueIndex];
+      // 保存裁剪结果到表单，进入分类模式
+      setNewImage(finalUrl);
+      currentBatchTransparentRef.current = currentItem?.transparentUrl;
+      setCropping(false);
+      setBatchClassifyMode(true);
+    } catch (err: any) {
+      toast({ title: "裁剪失败", description: err.message, variant: "destructive" });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  /** 跳过裁剪 → 直接进入分类编辑 */
+  const cancelCrop = () => {
+    const queue = processingResults.filter((r) => r.url !== "");
+    const currentItem = queue[cropQueueIndex];
+    setNewImage(currentItem.url);
+    currentBatchTransparentRef.current = currentItem.transparentUrl;
+    setCropping(false);
+    setBatchClassifyMode(true);
+  };
+
+  /** 批量模式：分类确认 → 下一张或批量保存 */
+  const handleBatchClassifyNext = async () => {
+    if (!newCategory) {
+      toast({ title: "请先选择衣物品类" });
+      return;
+    }
+    if (!newImage) { toast({ title: "请先上传图片" }); return; }
+    const itemId = generateItemId();
+    let imageUrl = newImage;
+    let transparentUrl = currentBatchTransparentRef.current;
+    try {
+      if (imageUrl && !imageUrl.startsWith("https://")) {
+        imageUrl = await uploadToStorage(imageUrl, itemId, "main");
+      }
+      if (transparentUrl && !transparentUrl.startsWith("https://")) {
+        transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
+      }
+    } catch (e) {}
+
+    const item: ClothingItem = {
+      id: itemId, category: newCategory, tags: newTags,
+      imageUrl, transparentUrl, price: Number(newPrice) || 0,
+      notes: newNotes || undefined, purchaseLink: newLink || undefined,
+      size: newSize.length > 0 ? newSize.join("、") : undefined,
+      material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
+      season: newSeason.length > 0 ? newSeason.join("、") : undefined,
+      scene: newScene.length > 0 ? newScene.join("、") : undefined,
+      purchaseDate: newPurchaseDate || undefined,
+      tempRange: [10, 28], addedAt: new Date().toISOString(),
+    };
+    batchAccumulatorRef.current.push(item);
+
+    const queue = processingResults.filter((r) => r.url !== "");
+    const nextIdx = cropQueueIndex + 1;
+
+    if (nextIdx < queue.length) {
+      // 下一张：进裁剪弹窗
+      setCropQueueIndex(nextIdx);
+      setCropImageUrl(queue[nextIdx].url);
+      setCropRect({ x: 50, y: 50, w: 600, h: 600 });
+      setBatchClassifyMode(false);
+      setCropping(true);
+    } else {
+      // 全部完成 → 批量保存
+      const allItems = [...batchAccumulatorRef.current];
+      const currentItems = loadWardrobe();
+      const updated = [...currentItems, ...allItems];
+      setItems(updated);
+      saveWardrobe(updated);
+      allItems.forEach((it) => syncInsert(it).catch(() => {}));
+      toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
+      batchAccumulatorRef.current = [];
+      setBatchClassifyMode(false);
+      setProcessingResults([]);
+      resetForm();
+    }
+  };
+
+  /**
+   * 裁剪队列全部完成后，批量添加到衣橱
+   */
+  const batchAddAll = async (items: Array<{ url: string; transparentUrl?: string }>) => {
+    if (items.length === 0) return;
+    const currentItems = loadWardrobe();
+
+    const toAdd: ClothingItem[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const { url, transparentUrl: tUrl } = items[i];
+      if (!url) continue;
+      const itemId = generateItemId();
+      let imageUrl = url;
+      let transparentUrl = tUrl;
+
+      try {
+        if (imageUrl && !imageUrl.startsWith("https://")) {
+          imageUrl = await uploadToStorage(imageUrl, itemId, "main");
+        }
+        if (transparentUrl && !transparentUrl.startsWith("https://")) {
+          transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
+        }
+      } catch (e) { /* keep base64 fallback */ }
+
+      toAdd.push({
+        id: itemId,
+        category: "外套",
+        tags: [],
+        imageUrl,
+        transparentUrl,
+        price: 0,
+        tempRange: [10, 28] as [number, number],
+        addedAt: new Date().toISOString(),
+      });
+    }
+
+    if (toAdd.length === 0) return;
+    const updated = [...currentItems, ...toAdd];
+    setItems(updated);
+    saveWardrobe(updated);
+    toAdd.forEach((item) => syncInsert(item).catch(() => {}));
+    setNewImage(items[0]?.url || "");
+    resetFormExceptImage();
+  };
+
+  const resetFormExceptImage = () => {
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewLink(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]);
+  };
+
+  const handleAdd = async () => {
+    if (!newCategory) {
+      toast({ title: "请先选择衣物品类" });
+      return;
+    }
+    if (!newImage && addMode === "image") {
+      toast({ title: "请先上传并处理衣物照片" });
+      return;
+    }
+    const itemId = generateItemId();
+    const transparentSrc = undefined; // single-add mode
+
+    // Upload images to Supabase Storage instead of storing base64
+    let imageUrl = newImage;
+    let transparentUrl = transparentSrc || undefined;
+    try {
+      if (newImage && !newImage.startsWith("https://")) {
+        toast({ title: "📤 上传图片到云端..." });
+        imageUrl = await uploadToStorage(newImage, itemId, "main");
+      }
+      if (transparentSrc && !transparentSrc?.startsWith("https://")) {
+        transparentUrl = await uploadToStorage(transparentSrc, itemId, "transparent");
+      }
+    } catch (e: any) {
+      console.error("Storage upload failed, falling back to base64:", e.message);
+      // Fallback to base64 if upload fails
+    }
+
+    const item: ClothingItem = {
+      id: itemId,
+      category: newCategory,
+      tags: newTags,
+      imageUrl,
+      transparentUrl,
+      rendered3dUrl: newRendered3dUrl || undefined,
+      purchaseLink: newLink || undefined,
+      price: Number(newPrice) || 0,
+      notes: newNotes || undefined,
+      tempRange: [10, 28],
+      addedAt: new Date().toISOString(),
+      size: newSize.length > 0 ? newSize.join("、") : undefined,
+      material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
+      season: newSeason.length > 0 ? newSeason.join("、") : undefined,
+      scene: newScene.length > 0 ? newScene.join("、") : undefined,
+      purchaseDate: newPurchaseDate || undefined,
+    };
+    const updated = [...items, item];
+    try {
+      setItems(updated);
+      saveWardrobe(updated);
+      // Sync to Supabase (best-effort, never blocks)
+      syncInsert(item).catch(() => {});
+      toast({ title: "✅ 已添加到衣橱" });
+      resetForm();
+    } catch (err: any) {
+      console.error("Save error:", err);
+      toast({
+        title: "保存失败",
+        description: "存储空间不足，请删除部分衣物后重试",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const resetForm = () => {
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewLink(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setBatchClassifyMode(false); setShowAdd(false);
+  };
+
+  const handleDelete = (id: string) => { setShowDeleteConfirm(id); };
+  const confirmDelete = () => {
+    if (!showDeleteConfirm) return;
+    const id = showDeleteConfirm;
+    const updated = items.filter(i => i.id !== id);
+    setItems(updated);
+    saveWardrobe(updated);
+    syncDelete(id).catch(() => {});
+    removeCachedImagesByPrefix(id).catch(() => {});
+    setShowDeleteConfirm(null);
+  };
+
+  const availableTags = CATEGORY_TAGS[newCategory] || [];
+
+  return (
+    <div className="min-h-screen pb-20 px-3 pt-2 warm-gradient text-base">
+      <div className="flex items-center gap-2 mb-3">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <WalletIcon />
+          <span className="text-sm font-semibold text-foreground/80">
+            {settings.priceVisible ? `我的衣橱值 ¥${totalSpent.toLocaleString()}` : "我的衣橱值 ***"}
+          </span>
+        </div>
+        <button onClick={togglePriceVisible} className={`rounded-full p-2 transition-transform active:scale-95 ${settings.priceVisible ? "bg-muted" : "bg-muted/30"}`}>
+          {settings.priceVisible ? <Eye size={16} className="text-foreground/60" /> : <EyeOff size={16} className="text-muted-foreground/50" />}
+        </button>
+        <button ref={addBtnRef} onClick={() => setShowAdd(!showAdd)} className={`rounded-full p-2 transition-transform active:scale-95 ${showAdd ? "bg-muted" : "bg-muted/30"}`}>
+          <Plus size={16} className="text-foreground/60" />
+        </button>
+      </div>
+
+      {/* Category tabs — light raised style to separate from sub-tags */}
+      <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3 scrollbar-hide items-center">
+        {categories.map(cat => (
+          <button key={cat} onClick={() => setActiveCategory(cat)}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+              activeCategory === cat
+                ? "bg-muted text-foreground/70"
+                : "bg-muted/20 text-muted-foreground/60"
+            }`}>
+            {cat}
+          </button>
+        ))}
+        <button onClick={() => setShowCategoryManager(true)}
+          className="shrink-0 rounded-lg p-1.5 bg-muted/20 hover:bg-muted/40 transition-colors">
+          <Settings2 size={14} className="text-muted-foreground/50" />
+        </button>
+      </div>
+
+      {(showAdd || batchClassifyMode) && (
+        <div ref={addFormRef} className="glass-card p-2.5 mb-3 animate-fade-in">
+          {/* 批量模式进度 */}
+          {batchClassifyMode && (
+            <div className="flex items-center justify-between mb-2 -mt-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] bg-primary/10 text-primary rounded-md px-2 py-0.5 font-medium">
+                  第 {cropQueueIndex + 1}/{processingResults.filter((r) => r.url !== "").length} 张
+                </span>
+                <span className="text-[10px] text-muted-foreground">填写分类后点击「确认，下一张」</span>
+              </div>
+              <button
+                onClick={() => {
+                  // 放弃批量：丢弃所有未处理图片，只保留已添加的
+                  if (batchAccumulatorRef.current.length > 0) {
+                    const currentWardrobe = loadWardrobe();
+                    const updated = [...currentWardrobe, ...batchAccumulatorRef.current];
+                    setItems(updated);
+                    saveWardrobe(updated);
+                    batchAccumulatorRef.current.forEach((it) => syncInsert(it).catch(() => {}));
+                    toast({ title: `已保存 ${batchAccumulatorRef.current.length} 张`, description: "其余图片已丢弃" });
+                  }
+                  batchAccumulatorRef.current = [];
+                  setBatchClassifyMode(false);
+                  setProcessingResults([]);
+                  setCropImageUrl("");
+                  setCropping(false);
+                  resetForm();
+                }}
+                className="text-[10px] text-destructive/60 hover:text-destructive underline"
+              >
+                取消批量
+              </button>
+            </div>
+          )}
+          {/* ── Row 1: 左列双胶囊 | 中间购入时间胶囊 | 右列价格 ── */}
+          <div className="flex gap-2 mb-2 items-stretch">
+            {/* 左列：上下堆叠两个等高胶囊 */}
+            {!batchClassifyMode && (<>
+            <div className="flex-1 flex flex-col gap-1.5">
+              <button
+                onClick={() => { setAddMode("image"); setTimeout(() => fileRef.current?.click(), 50); }}
+                className={`flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium ${
+                  addMode === "image" ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                }`}>
+                📷 图片上传
+              </button>
+              <button
+                onClick={() => setAddMode("link")}
+                className={`flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium ${
+                  addMode === "link" ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                }`}>
+                🔗 购物链接
+              </button>
+            </div>
+            </>)}
+            {/* 中间：购入时间胶囊 */}
+            <div className="flex-1 flex flex-col rounded-xl bg-secondary/40 overflow-hidden">
+              <div className="flex items-center justify-center px-2 pt-1.5 pb-1">
+                <span className="text-xs font-medium text-muted-foreground">购入时间</span>
+              </div>
+              <div className="mx-2 h-px bg-border/40 shrink-0" />
+              <div className="flex-1 flex items-center px-2 pb-1.5 pt-1">
+                <YearMonthPicker value={newPurchaseDate} onChange={setNewPurchaseDate} />
+              </div>
+            </div>
+            {/* 右列：价格 */}
+            <input
+              type="number"
+              placeholder="¥ 价格"
+              className="w-16 shrink-0 rounded-xl bg-secondary/40 px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+              value={newPrice}
+              onChange={e => setNewPrice(e.target.value)}
+            />
+          </div>
+
+          {/* Hidden file input */}
+          {!batchClassifyMode && (<input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleMultiImageUpload} />)}
+
+          {/* Image previews strip */}
+          {addMode === "image" && uploadedPreviews.length > 0 && (
+            <div className="flex gap-1 flex-wrap mb-2">
+              {uploadedPreviews.map((src, idx) => (
+                <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-border">
+                  <CachedImage src={src} alt={`上传 ${idx + 1}`} className="w-full h-full object-cover" />
+                  <button onClick={() => removePreview(idx)} className="absolute top-0 right-0 rounded-full bg-destructive/80 p-0.5">
+                    <X size={8} className="text-destructive-foreground" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Process button (image mode, previews exist, not yet processed) */}
+          {!batchClassifyMode && addMode === "image" && uploadedPreviews.length > 0 && !newImage && (
+            <div className="mb-2">
+              <button
+                onClick={processImage}
+                disabled={isProcessing}
+                className="w-full rounded-lg bg-accent/20 py-1.5 text-xs font-medium text-accent-foreground flex items-center justify-center gap-1.5 hover:bg-accent/30 transition-colors disabled:opacity-50"
+              >
+                {isProcessing ? (
+                  <span className="flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" /><span>{modelDownloading ? "正在准备抠图引擎..." : `智能抠图处理中 (${processingIndex + 1}/${uploadedPreviews.length})`}</span></span>
+                ) : (
+                  <span>✨ 智能抠图{uploadedPreviews.length > 1 ? ` (${uploadedPreviews.length}张)` : ""}</span>
+                )}
+              </button>
+              {isProcessing && processingIndex >= 0 && uploadedPreviews.length > 1 && (
+                <div className="mt-1 space-y-1">
+                  <div className="flex justify-between text-[10px] text-muted-foreground">
+                    <span>处理进度</span>
+                    <span>{processingIndex + 1} / {uploadedPreviews.length}</span>
+                  </div>
+                  <div className="h-1 rounded-full bg-secondary overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-300"
+                      style={{ width: `${((processingIndex + 1) / uploadedPreviews.length) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ═══════ 模型下载进度弹窗 ═══════ */}
+          {modelDownloading && (
+            <div className="fixed inset-0 z-[300] bg-black/20 flex items-center justify-center">
+              <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-xs p-6 animate-fade-in">
+                <div className="flex flex-col items-center gap-3">
+                  <Loader2 size={28} className="animate-spin text-primary" />
+                  <p className="text-sm font-medium text-foreground text-center">正在准备抠图引擎</p>
+                  <p className="text-xs text-muted-foreground text-center">首次使用需加载模型（约75MB）</p>
+                  {/* Progress bar */}
+                  <div className="w-full h-2 rounded-full bg-secondary overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-300"
+                      style={{ width: `${modelProgress.pct}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    {modelProgress.pct > 0 ? `${modelProgress.pct}%` : "请稍候..."}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ═══════ 模型下载失败重试弹窗 ═══════ */}
+          {modelError && (
+            <div className="fixed inset-0 z-[300] bg-black/20 flex items-center justify-center">
+              <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-xs p-6 animate-fade-in">
+                <div className="flex flex-col items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
+                    <X size={20} className="text-red-400" />
+                  </div>
+                  <p className="text-sm font-medium text-foreground">模型加载失败</p>
+                  <p className="text-xs text-muted-foreground text-center">请检查网络后重试</p>
+                  <div className="flex gap-3 mt-1">
+                    <button
+                      onClick={() => { setModelError(false); setUploadedPreviews([]); }}
+                      className="h-9 px-4 rounded-xl bg-neutral-100 text-xs font-medium text-muted-foreground hover:bg-neutral-200 transition-colors"
+                    >
+                      取消
+                    </button>
+                    <button
+                      onClick={() => { setModelError(false); processImage(); }}
+                      className="h-9 px-4 rounded-xl bg-primary text-xs font-medium text-white hover:bg-primary/90 transition-colors"
+                    >
+                      重试
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Processed image preview */}
+          {/* ═══════ 上传数量超限提示 ═══════ */}
+          {overLimitToast && (
+            <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] bg-destructive text-destructive-foreground rounded-xl px-4 py-2.5 shadow-lg animate-fade-in text-sm font-medium">
+              {overLimitToast}
+            </div>
+          )}
+
+          {/* ═══════ 建议性提示（10-15 张） ═══════ */}
+          {showSuggestDialog && (
+            <div className="fixed inset-0 z-[300] bg-black/20 flex items-center justify-center">
+              <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-xs p-6 animate-fade-in">
+                <div className="flex flex-col items-center gap-3">
+                  <span className="text-3xl">📸</span>
+                  <p className="text-sm font-medium text-foreground text-center">
+                    一次上传较多图片可能需要较长时间处理
+                  </p>
+                  <p className="text-xs text-muted-foreground text-center">
+                    建议每次不超过 {SUGGEST_UPLOAD} 张
+                  </p>
+                  <div className="flex gap-3 mt-1">
+                    <button
+                      onClick={cancelSuggestUpload}
+                      className="h-9 px-4 rounded-xl bg-neutral-100 text-xs font-medium text-muted-foreground hover:bg-neutral-200 transition-colors"
+                    >
+                      重新选择
+                    </button>
+                    <button
+                      onClick={confirmSuggestUpload}
+                      className="h-9 px-4 rounded-xl bg-primary text-xs font-medium text-white hover:bg-primary/90 transition-colors"
+                    >
+                      继续上传
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {addMode === "image" && newImage && (
+            <div className="relative mb-2 rounded-lg overflow-hidden border-2 border-primary/30 bg-white" style={{ maxHeight: "30vh" }}>
+              <img src={newImage} alt="处理结果" className="w-full object-contain bg-white p-1" style={{ maxHeight: "24vh" }} />
+              <div className="absolute top-1 left-1 rounded-full bg-primary/80 px-1.5 py-0.5 text-[10px] text-primary-foreground font-medium">✅ 已处理</div>
+              <button onClick={() => { setNewImage("") }} className="absolute top-1 right-1 rounded-full bg-destructive/80 p-0.5">
+                <X size={12} className="text-destructive-foreground" />
+              </button>
+            </div>
+          )}
+
+          {/* ── 类别 + 标签 ── */}
+          <div className="mb-2">
+            <div className="flex items-center gap-1.5 mb-1">
+              <span className="text-[11px] text-muted-foreground">类别（必选）</span>
+              <button onClick={() => setShowCatInput(v => !v)}
+                className="w-4 h-4 rounded-full bg-muted/30 flex items-center justify-center text-muted-foreground hover:bg-muted/60 transition-colors"
+              ><Plus size={10} /></button>
+            </div>
+            {showCatInput && (
+              <div className="flex gap-1 mb-1.5">
+                <input
+                  placeholder="新增类别..."
+                  className="flex-1 rounded-full bg-secondary/60 px-2.5 py-1 text-[10px] outline-none"
+                  value={customCatInput}
+                  onChange={e => setCustomCatInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && customCatInput.trim()) {
+                      saveCustomCategories([...loadCustomCategories(), customCatInput.trim()]);
+                      setCategories(getAllCategories());
+                      setNewCategory(customCatInput.trim());
+                      setCustomCatInput("");
+                      setShowCatInput(false);
+                    }
+                  }}
+                />
+              </div>
+            )}
+            <div className="flex gap-1 overflow-x-auto scrollbar-hide">
+              {categories.filter(c => c !== "全部").map(c => (
+                <button
+                  key={c}
+                  onClick={() => { setNewCategory(c); setNewTags([]); }}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                    newCategory === c ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                  }`}
+                >{c}</button>
+              ))}
+            </div>
+          </div>
+          {availableTags.length > 0 && (
+            <div className="mb-2">
+              <span className="text-[11px] text-muted-foreground mb-1 block">标签</span>
+              <div className="flex flex-wrap gap-1">
+                {availableTags.map(tag => (
+                  <button
+                    key={tag}
+                    onClick={() => toggleTag(tag)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newTags.includes(tag) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── 尺寸 / 材质 / 季节 / 场景 ── */}
+          <div className="mb-1">
+            {/* ① 尺寸 */}
+            <div>
+              <span className="text-[11px] text-muted-foreground mb-1 block">尺寸</span>
+              <div className="flex flex-wrap gap-1">
+                {["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"].map(s => (
+                  <button
+                    key={s}
+                    onClick={() => toggleSize(s)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newSize.includes(s) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >{s}</button>
+                ))}
+              </div>
+            </div>
+            {/* ② 材质 */}
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="text-[11px] text-muted-foreground">材质</span>
+                <button onClick={() => setShowMatInput(v => !v)}
+                  className="w-4 h-4 rounded-full bg-muted/30 flex items-center justify-center text-muted-foreground hover:bg-muted/60 transition-colors"
+                ><Plus size={10} /></button>
+              </div>
+              {showMatInput && (
+                <div className="flex gap-1 mb-1.5">
+                  <input
+                    placeholder="新增材质..."
+                    className="flex-1 rounded-full bg-secondary/60 px-2.5 py-1 text-[10px] outline-none"
+                    value={customMatInput}
+                    onChange={e => setCustomMatInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && customMatInput.trim()) {
+                        saveCustomMaterials([...loadCustomMaterials(), customMatInput.trim()]);
+                        setCustomMatInput("");
+                        setShowMatInput(false);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1">
+                {getAllMaterials().map(m => (
+                  <button
+                    key={m}
+                    onClick={() => toggleMaterial(m)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newMaterial.includes(m) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >{m}</button>
+                ))}
+              </div>
+            </div>
+            {/* ③ 适用季节 */}
+            <div>
+              <span className="text-[11px] text-muted-foreground mb-1 block">季节</span>
+              <div className="flex flex-wrap gap-1">
+                {["春", "夏", "秋", "冬", "春秋"].map(s => (
+                  <button
+                    key={s}
+                    onClick={() => toggleSeason(s)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newSeason.includes(s) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >{s}</button>
+                ))}
+              </div>
+            </div>
+            {/* ④ 适用场景 */}
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="text-[11px] text-muted-foreground">场景</span>
+                <button onClick={() => setShowSceneInput(v => !v)}
+                  className="w-4 h-4 rounded-full bg-muted/30 flex items-center justify-center text-muted-foreground hover:bg-muted/60 transition-colors"
+                ><Plus size={10} /></button>
+              </div>
+              {showSceneInput && (
+                <div className="flex gap-1 mb-1.5">
+                  <input
+                    placeholder="新增场景..."
+                    className="flex-1 rounded-full bg-secondary/60 px-2.5 py-1 text-[10px] outline-none"
+                    value={customSceneInput}
+                    onChange={e => setCustomSceneInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && customSceneInput.trim()) {
+                        saveCustomScenes([...loadCustomScenes(), customSceneInput.trim()]);
+                        setCustomSceneInput("");
+                        setShowSceneInput(false);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1">
+                {getAllScenes().map(s => (
+                  <button
+                    key={s}
+                    onClick={() => toggleScene(s)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newScene.includes(s) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >{s}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Shopping link input (link mode only) */}
+          {addMode === "link" && (
+            <div className="flex items-center gap-1.5 mb-2">
+              <Link size={14} className="text-muted-foreground shrink-0" />
+              <input
+                placeholder="粘贴购物链接"
+                className="flex-1 rounded-lg bg-secondary/60 px-2 py-1.5 text-xs outline-none"
+                value={newLink}
+                onChange={e => setNewLink(e.target.value)}
+              />
+              <button
+                onClick={() => toast({ title: "识别中...", description: "正在解析商品信息" })}
+                className="shrink-0 w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-primary hover:bg-primary/20 transition-colors"
+              >
+                <Search size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* ── Row 3: notes (left) + submit button (right) ── */}
+          <div className="flex items-center gap-1.5">
+            <input
+              placeholder="备注（购买人、渠道等）"
+              className="flex-1 min-w-0 rounded-lg bg-secondary/60 px-2 py-1.5 text-xs outline-none"
+              value={newNotes}
+              onChange={e => setNewNotes(e.target.value)}
+            />
+            {batchClassifyMode ? (
+              <button
+                onClick={handleBatchClassifyNext}
+                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground"
+              >
+                确认，下一张
+              </button>
+            ) : (
+              <button
+                onClick={handleAdd}
+                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground"
+              >
+                添加到衣橱
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-2">
+        {filtered.map(item => (
+          <div key={item.id} className="glass-card p-1.5 relative group animate-fade-in cursor-pointer"
+            onClick={() => setSelectedItem(item)}
+            onDoubleClick={(e) => { e.preventDefault(); setSelectedItem(null); setEditItem(item); }}>
+            <div className="aspect-[4/5] rounded-lg bg-white flex items-center justify-center overflow-hidden mb-1 p-1">
+              {item.imageUrl ? (
+                <CachedImage src={item.imageUrl} alt={item.name || item.category} className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-lg text-neutral-400">{item.name || item.category}</span>
+              )}
+            </div>
+            <p className="text-[10px] font-medium text-foreground truncate text-center">{item.name || item.category}</p>
+            {settings.priceVisible && item.price > 0 && (
+              <p className="text-[10px] text-primary text-center font-medium">¥{item.price}</p>
+            )}
+            <button onClick={e => { e.stopPropagation(); handleDelete(item.id); }}
+              className="absolute top-1.5 right-1.5 rounded-full w-5 h-5 flex items-center justify-center bg-white/80 shadow-sm">
+              <X size={10} className="text-neutral-400" strokeWidth={2} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {filtered.length === 0 && (
+        <div className="text-center py-8">
+          <p className="text-sm text-muted-foreground">暂无单品，点击 + 添加</p>
+        </div>
+      )}
+
+      {selectedItem && (
+        <ItemDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} onEdit={(itm) => { setSelectedItem(null); setEditItem(itm); }} />
+      )}
+      {editItem && (
+        <ItemEditModal
+          item={editItem}
+          onSave={(updated) => {
+            const newItems = items.map(i => i.id === updated.id ? updated : i);
+            setItems(newItems);
+            saveWardrobe(newItems);
+            setEditItem(null);
+            toast({ title: "已保存修改" });
+          }}
+          onClose={() => setEditItem(null)}
+        />
+      )}
+      {lightboxImage && <ImageLightbox imageUrl={lightboxImage} onClose={() => setLightboxImage(null)} />}
+
+      {/* 裁剪 UI */}
+      {cropping && cropImageUrl && (
+        <CropModal
+          imageUrl={cropImageUrl}
+          canvasRef={cropCanvasRef}
+          rect={cropRect}
+          drag={cropDrag}
+          isProcessing={isProcessing}
+          currentIndex={cropQueueIndex}
+          totalCount={processingResults.filter((r) => r.url !== "").length}
+          onCropStart={handleCropStart}
+          onCropMove={handleCropMove}
+          onCropEnd={handleCropEnd}
+          onConfirm={confirmCrop}
+          onCancel={cancelCrop}
+        />
+      )}
+
+      {showCategoryManager && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-foreground/40 backdrop-blur-sm" onClick={() => setShowCategoryManager(false)}>
+          <div className="glass-card p-4 w-[80vw] max-w-sm animate-fade-in relative" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-foreground">管理分类</h3>
+              <button onClick={() => setShowCategoryManager(false)}><X size={16} /></button>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {categories.filter(c => c !== "全部").map(cat => (
+                <span key={cat} className="flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">
+                  {cat}
+                  <button onClick={() => handleDeleteCategory(cat)} className="hover:text-destructive transition-colors">
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <input placeholder="新分类名称"
+                className="flex-1 rounded-lg bg-secondary/60 px-2.5 py-2 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+                value={newCategoryName}
+                onChange={e => setNewCategoryName(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && handleAddCategory()}
+              />
+              <button onClick={handleAddCategory} className="rounded-lg bg-primary px-3 py-2 text-xs text-primary-foreground font-medium">
+                添加
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══════ 删除确认弹窗 ═══════ */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-[200] bg-black/20 flex items-center justify-center" onClick={() => setShowDeleteConfirm(null)}>
+          <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-sm p-6 animate-fade-in" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold text-foreground mb-2">确认删除</h3>
+            <p className="text-xs text-muted-foreground mb-5">确定要删除这件衣物吗？删除后无法恢复。</p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowDeleteConfirm(null)}
+                className="flex-1 h-10 rounded-xl bg-neutral-100 text-xs font-medium text-muted-foreground hover:bg-neutral-200 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={confirmDelete}
+                className="flex-1 h-10 rounded-xl bg-destructive text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

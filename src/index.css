@@ -1,0 +1,109 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap');
+
+@layer base {
+  :root {
+    --background: 0 0% 97%;
+    --foreground: 0 0% 15%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 15%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 15%;
+
+    --primary: 220 70% 50%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 0 0% 95%;
+    --secondary-foreground: 0 0% 25%;
+
+    --muted: 0 0% 92%;
+    --muted-foreground: 0 0% 45%;
+
+    --accent: 220 70% 50%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 0 0% 88%;
+    --input: 0 0% 88%;
+    --ring: 220 70% 50%;
+
+    --radius: 1rem;
+  }
+
+  .dark {
+    --background: 0 0% 10%;
+    --foreground: 0 0% 95%;
+    --card: 0 0% 14%;
+    --card-foreground: 0 0% 95%;
+    --popover: 0 0% 14%;
+    --popover-foreground: 0 0% 95%;
+    --primary: 220 70% 55%;
+    --primary-foreground: 0 0% 10%;
+    --secondary: 0 0% 20%;
+    --secondary-foreground: 0 0% 90%;
+    --muted: 0 0% 20%;
+    --muted-foreground: 0 0% 60%;
+    --accent: 220 70% 55%;
+    --accent-foreground: 0 0% 10%;
+    --destructive: 0 62.8% 50%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 25%;
+    --input: 0 0% 25%;
+    --ring: 220 70% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-[#F7F7F7] text-foreground font-sans;
+  }
+
+  /* 全局字号+1.5px */
+  html { font-size: 17.5px; }
+  .page-noscale { font-size: 16px; }
+
+  /* 操作按钮最小 44px — 小图标按钮可通过 btn-icon 豁免 */
+  button:not(.btn-icon):not([class*="text-[9px]"]):not([class*="text-[10px]"]):not([class*="text-[11px]"]) {
+    min-height: 44px;
+  }
+}
+
+@layer components {
+  .card-elevated {
+    @apply bg-card/80 backdrop-blur-md rounded-2xl border border-border/50;
+  }
+}
+
+/* ═══════ gradients / misc ═══════ */
+
+.warm-gradient {
+  background: var(--warm-gradient);
+}
+
+/* Visible scrollbar for wardrobe panel */
+.wardrobe-scroll {
+  overscroll-behavior: contain;
+}
+.wardrobe-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.wardrobe-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.wardrobe-scroll::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 20px;
+}
+.wardrobe-scroll::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}

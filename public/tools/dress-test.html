@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>换装引擎测试</title>
+<style>
+body { font-family: monospace; padding: 20px; background: #1a1a2e; color: #eee; }
+canvas { border: 2px solid #444; border-radius: 8px; max-width: 400px; }
+.toolbar { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.toolbar button { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; background: #e94560; color: white; font-size: 13px; }
+.toolbar button.active { background: #00cc66; }
+.info { margin: 10px 0; padding: 10px; background: #16213e; border-radius: 8px; font-size: 12px; }
+select { padding: 8px; border-radius: 6px; font-size: 13px; }
+</style></head>
+<body>
+<h2>👗 换装引擎测试</h2>
+
+<select id="avatar"><option value="female">👩 女性</option><option value="male">👨 男性</option></select>
+
+<div class="toolbar">
+  <button id="btn-top">👔 上衣</button>
+  <button id="btn-outer">🧥 外套</button>
+  <button id="btn-pants">👖 裤子</button>
+  <button id="btn-shoes">👟 鞋子</button>
+  <button id="btn-clear" style="background:#0f3460">🗑 清空</button>
+</div>
+
+<canvas id="c"></canvas>
+<input type="file" id="upload" accept="image/*" style="display:none">
+<div class="info" id="info">选择底图和衣服图片测试换装效果</div>
+
+<script type="module">
+// Minimal inline dressing engine for standalone test
+const ZONES_FEMALE = [
+  { part: "上衣", x: 200, y: 240, w: 360, h: 300 },
+  { part: "外套", x: 180, y: 220, w: 400, h: 340 },
+  { part: "裤子", x: 220, y: 540, w: 320, h: 400 },
+  { part: "裙子", x: 220, y: 540, w: 320, h: 380 },
+  { part: "鞋子", x: 250, y: 940, w: 260, h: 70 },
+];
+const ZONES_MALE = [
+  { part: "上衣", x: 250, y: 280, w: 390, h: 340 },
+  { part: "外套", x: 230, y: 260, w: 430, h: 380 },
+  { part: "裤子", x: 270, y: 620, w: 350, h: 440 },
+  { part: "裙子", x: 270, y: 620, w: 350, h: 420 },
+  { part: "鞋子", x: 300, y: 1060, w: 280, h: 80 },
+];
+
+const cnv = document.getElementById('c');
+const ctx = cnv.getContext('2d');
+const avatarSel = document.getElementById('avatar');
+const info = document.getElementById('info');
+
+let avatarImg = new Image();
+let layers = {}; // { 上衣: ImageElement, ... }
+let currentCategory = '上衣';
+
+function getZones() {
+  return avatarSel.value === 'female' ? ZONES_FEMALE : ZONES_MALE;
+}
+
+function loadAvatar() {
+  avatarImg = new Image();
+  avatarImg.onload = () => {
+    cnv.width = avatarImg.width;
+    cnv.height = avatarImg.height;
+    render();
+  };
+  avatarImg.src = '/avatars/avatar-' + avatarSel.value + (avatarSel.value === 'male' ? '.png' : '.jpg');
+}
+
+function render() {
+  ctx.clearRect(0, 0, cnv.width, cnv.height);
+  ctx.drawImage(avatarImg, 0, 0, cnv.width, cnv.height);
+  
+  const order = { "裤子":1, "上衣":2, "外套":3, "鞋子":4 };
+  const sorted = Object.entries(layers).sort((a,b) => (order[a[0]]||2) - (order[b[0]]||2));
+  
+  for (const [part, img] of sorted) {
+    const zone = getZones().find(z => z.part === part);
+    if (!zone) continue;
+    
+    const imgAspect = img.width / img.height;
+    const zoneAspect = zone.w / zone.h;
+    let dw, dh;
+    if (imgAspect > zoneAspect) { dw = zone.w; dh = zone.w/imgAspect; }
+    else { dh = zone.h; dw = zone.h*imgAspect; }
+    
+    const dx = zone.x + (zone.w - dw)/2;
+    const dy = zone.y + (zone.h - dh)/2;
+    
+    ctx.save();
+    ctx.beginPath(); ctx.rect(zone.x, zone.y, zone.w, zone.h); ctx.clip();
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+  }
+}
+
+function loadImage(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => { info.textContent = '图片加载失败'; resolve(null); };
+    img.src = url;
+  });
+}
+
+// Setup upload for each button
+const upload = document.getElementById('upload');
+let resolveUpload = null;
+upload.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const dataUrl = URL.createObjectURL(file);
+  const img = await loadImage(dataUrl);
+  if (img) {
+    layers[currentCategory] = img;
+    render();
+    info.textContent = `已设置: ${currentCategory} (${img.width}×${img.height})`;
+  }
+  if (resolveUpload) { resolveUpload(); resolveUpload = null; }
+});
+
+['btn-top','btn-outer','btn-pants','btn-shoes'].forEach((id, i) => {
+  const cats = ['上衣','外套','裤子','鞋子'];
+  document.getElementById(id).addEventListener('click', () => {
+    currentCategory = cats[i];
+    upload.click();
+    // Highlight
+    document.querySelectorAll('.toolbar .active').forEach(b => b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  });
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  layers = {};
+  render();
+  info.textContent = '已清空';
+});
+
+avatarSel.addEventListener('change', loadAvatar);
+loadAvatar();
+</script>
+</body></html>

@@ -1,0 +1,578 @@
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare } from "lucide-react";
+import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
+import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
+import DropdownMenu from "@/components/DropdownMenu";
+import { captureOutfitThumbnail } from "@/lib/thumbnail";
+import OutfitCanvas from "@/components/OutfitCanvas";
+import WardrobeStats from "@/components/WardrobeStats";
+import CachedImage from "@/components/CachedImage";
+
+const THUMB_GRADIENT = "bg-gradient-to-b from-white via-neutral-50 to-neutral-100";
+
+export default function OutfitCalendar() {
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedRecord, setSelectedRecord] = useState<OutfitRecord | null>(null);
+  const [expandedScene, setExpandedScene] = useState<string | null>(null);
+  const [scenes, setScenes] = useState(getAllScenes());
+  const [showAddScene, setShowAddScene] = useState(false);
+  const [newSceneName, setNewSceneName] = useState("");
+  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<FavoriteRecord[]>([]);
+  const [outfits, setOutfits] = useState<OutfitRecord[]>([]);
+
+  // ── Quick Add Modal ──
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddDate, setQuickAddDate] = useState("");
+  const [quickAddItems, setQuickAddItems] = useState<ClothingItem[]>([]);
+  const [quickAddSeason, setQuickAddSeason] = useState("");
+  const [quickAddScene, setQuickAddScene] = useState("");
+  const [quickAddSaving, setQuickAddSaving] = useState(false);
+  const [quickAddCat, setQuickAddCat] = useState("全部");
+  const quickAddAllScenes = useMemo(() => getAllScenes(), []);
+  const quickWardrobe = useMemo(() => loadWardrobe(), []);
+  const quickActiveIds = useMemo(() => new Set(quickAddItems.map(i => i.id)), [quickAddItems]);
+
+  const handleQuickAddSave = async () => {
+    if (quickAddItems.length === 0) return;
+    setQuickAddSaving(true);
+    try {
+      const thumb = await captureOutfitThumbnail();
+      const r: OutfitRecord = {
+        date: quickAddDate,
+        items: [...quickAddItems],
+        scene: quickAddScene || undefined,
+        season: quickAddSeason || undefined,
+        thumbnail: thumb || undefined,
+      };
+      const o = loadOutfits();
+      const idx = o.findIndex(x => x.date === quickAddDate);
+      if (idx >= 0) o[idx] = r;
+      else o.push(r);
+      saveOutfitsCloud(o).then(() => {}).catch(() => {});
+      setOutfits(o);
+      setQuickAddOpen(false);
+      setQuickAddItems([]);
+      setQuickAddSeason("");
+      setQuickAddScene("");
+    } catch { /* silent */ }
+    setQuickAddSaving(false);
+  };
+
+  // ── 云端加载穿搭 + 收藏 ──
+  useEffect(() => {
+    getOutfits().then(d => { const sorted = [...d].sort((a,b) => b.date.localeCompare(a.date)); setOutfits(sorted); }).catch(() => setOutfits(loadOutfits()));
+    getFavorites().then(d => setFavorites(d)).catch(() => setFavorites(loadFavorites()));
+  }, []);
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
+  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+
+  const getOutfitForDate = (day: number): OutfitRecord | undefined => {
+    const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return outfits.find((o) => o.date === dateStr);
+  };
+
+  const handleDeleteOutfit = (date: string) => {
+    const updated = outfits.filter(o => o.date !== date);
+    saveOutfits(updated);
+    window.location.reload();
+  };
+
+  const handleDeleteFavorite = (favoritedAt: string) => {
+    const updated = favorites.filter(f => f.favoritedAt !== favoritedAt);
+    setFavorites(updated);
+    saveFavoritesCloud(updated).then(() => {}).catch(() => {});
+  };
+
+  const today = new Date();
+  const isToday = (day: number) =>
+    today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+
+  const uniqueDays = new Set(outfits.map(o => o.date)).size;
+  const totalOutfits = outfits.length;
+
+  const outfitsByScene: Record<string, OutfitRecord[]> = {};
+  scenes.forEach(scene => {
+    const matched = outfits.filter(o => o.scene === scene);
+    if (matched.length > 0) outfitsByScene[scene] = matched;
+  });
+
+  const handleAddScene = () => {
+    if (!newSceneName.trim()) return;
+    const customs = loadCustomScenes();
+    if (scenes.includes(newSceneName.trim())) return;
+    const updated = [...customs, newSceneName.trim()];
+    saveCustomScenes(updated);
+    setScenes(getAllScenes());
+    setNewSceneName("");
+    setShowAddScene(false);
+  };
+
+  const days: (number | null)[] = [];
+  for (let i = 0; i < firstDay; i++) days.push(null);
+  for (let i = 1; i <= daysInMonth; i++) days.push(i);
+
+  const sceneOutfits = expandedScene ? (outfitsByScene[expandedScene] || []) : [];
+
+  /** Unified thumbnail wrapper — same size, gradient, rounding for all cards */
+  const ThumbWrap = ({ src, alt = "" }: { src?: string; alt?: string }) => {
+    if (!src) return null;
+    return (
+      <div className={`w-full h-full rounded-2xl overflow-hidden ${THUMB_GRADIENT} flex items-center justify-center p-3`}>
+        <img src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen pb-20 px-4 pt-4 warm-gradient flex flex-col">
+      {/* Day counter + rabbit sketch */}
+      <div className="flex items-center justify-center gap-3 mb-1">
+        <svg width="36" height="40" viewBox="0 0 32 36" fill="none" className="shrink-0">
+          <ellipse cx="11" cy="8" rx="3.5" ry="7" stroke="hsl(var(--primary))" strokeWidth="1.3" fill="hsl(var(--primary) / 0.08)" />
+          <ellipse cx="21" cy="8" rx="3.5" ry="7" stroke="hsl(var(--primary))" strokeWidth="1.3" fill="hsl(var(--primary) / 0.08)" />
+          <ellipse cx="11" cy="8" rx="1.8" ry="4.5" fill="hsl(var(--primary) / 0.15)" />
+          <ellipse cx="21" cy="8" rx="1.8" ry="4.5" fill="hsl(var(--primary) / 0.15)" />
+          <circle cx="16" cy="20" r="9" stroke="hsl(var(--primary))" strokeWidth="1.3" fill="hsl(var(--primary) / 0.06)" />
+          <circle cx="13" cy="18.5" r="1.2" fill="hsl(var(--foreground))" />
+          <circle cx="19" cy="18.5" r="1.2" fill="hsl(var(--foreground))" />
+          <circle cx="13.5" cy="18" r="0.4" fill="white" />
+          <circle cx="19.5" cy="18" r="0.4" fill="white" />
+          <ellipse cx="16" cy="21" rx="1" ry="0.7" fill="hsl(var(--primary))" />
+          <path d="M14.5 22.5 Q16 24 17.5 22.5" stroke="hsl(var(--primary))" strokeWidth="0.8" fill="none" />
+          <circle cx="10.5" cy="21" r="1.5" fill="hsl(var(--primary) / 0.12)" />
+          <circle cx="21.5" cy="21" r="1.5" fill="hsl(var(--primary) / 0.12)" />
+          <ellipse cx="16" cy="32" rx="6" ry="4" stroke="hsl(var(--primary))" strokeWidth="1.2" fill="hsl(var(--primary) / 0.06)" />
+        </svg>
+        <div className="text-center">
+          <p className="text-sm text-foreground font-semibold">
+            {uniqueDays > 0 ? `记录穿搭的第 ${uniqueDays} 天` : "记录穿搭的第 0 天"}
+          </p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            我一共有 {totalOutfits} 套穿搭
+          </p>
+        </div>
+      </div>
+
+      {/* Sync hint + Calendar */}
+      <div className="flex justify-end mb-1 px-1">
+        <p className="text-[10px] text-muted-foreground/60">在「今日穿搭」保存后自动同步</p>
+      </div>
+      <div className="glass-card p-5 flex flex-col">
+        <div className="flex items-center justify-between mb-4">
+          <button onClick={prevMonth} className="p-2.5 rounded-full hover:bg-secondary">
+            <ChevronLeft size={20} />
+          </button>
+          <h2 className="text-lg font-bold">{year}年{month + 1}月</h2>
+          <button onClick={nextMonth} className="p-2.5 rounded-full hover:bg-secondary">
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-2 mb-3">
+          {["日", "一", "二", "三", "四", "五", "六"].map((d) => (
+            <div key={d} className="text-center text-sm text-muted-foreground font-medium py-1.5">{d}</div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-2">
+          {days.map((day, idx) => {
+            if (day === null) return <div key={`empty-${idx}`} />;
+            const outfit = getOutfitForDate(day);
+            const ds = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            return (
+              <div key={day} onClick={() => setSelectedRecord({ date: ds, items: outfit?.items || [], weather: outfit?.weather, scene: outfit?.scene, thumbnail: outfit?.thumbnail })}
+                className={`rounded-2xl flex flex-col items-center justify-center text-sm py-3.5 transition-colors relative cursor-pointer ${
+                  isToday(day) ? "font-semibold" : ""
+                }`}
+                style={{
+                  backgroundColor: isToday(day) ? "#EBE3D5" : outfit ? "#F5F0E8" : "transparent",
+                  color: "#5C4A3A",
+                }}
+              >
+                <span>{day}</span>
+                {outfit && outfit.items.length > 0 ? (
+                  <div className="w-10 h-10 mt-0.5 rounded-xl overflow-hidden bg-background flex items-center justify-center">
+                    {outfit.thumbnail ? (
+                      <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[9px] text-neutral-400">服饰</span>
+                    )}
+                  </div>
+                ) : outfit ? (
+                  <span className="text-[9px] mt-0.5 text-neutral-400">服饰</span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── Module 1: Scene horizontal scroll ── */}
+      <div className="mt-4">
+        <h3 className="text-sm font-semibold text-foreground mb-2.5 px-1 flex items-center gap-1.5">
+          <MapPin size={16} className="text-primary" />
+          出行场景
+        </h3>
+        <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 scroll-smooth" style={{ scrollSnapType: "x mandatory" }}>
+          {scenes.map(scene => {
+            const sceneItems = outfitsByScene[scene] || [];
+            const coverOutfit = sceneItems[0];
+            return (
+              <div
+                key={scene}
+                onClick={() => { setExpandedScene(scene); }}
+                className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col hover:shadow-sm transition-shadow cursor-pointer"
+                style={{ scrollSnapAlign: "start" }}
+              >
+                <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
+                  {coverOutfit?.thumbnail ? (
+                    <img src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                  ) : coverOutfit?.items?.length ? (
+                    <div className={`grid gap-px ${coverOutfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} w-full h-full`}>
+                      {coverOutfit.items.map((item, i) => (
+                        <div key={i} className="bg-secondary/20 flex items-center justify-center overflow-hidden">
+                          {item.imageUrl ? (
+                            <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-[9px] text-neutral-400">{item.category}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
+                      <MapPin size={24} strokeWidth={1.5} />
+                      <span className="text-[10px]">暂无穿搭</span>
+                    </div>
+                  )}
+                </div>
+                <div className="py-2 px-1.5 text-center w-full">
+                  <p className="text-[11px] font-medium text-foreground">{scene}</p>
+                  <p className="text-[10px] text-muted-foreground">{sceneItems.length} 套</p>
+                </div>
+              </div>
+            );
+          })}
+          {/* Add scene inline card */}
+          {showAddScene ? (
+            <div className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col items-center justify-center p-2" style={{ scrollSnapAlign: "start" }}>
+              <input
+                autoFocus
+                placeholder="场景名"
+                className="w-full rounded-lg bg-background/60 px-2 py-1.5 text-xs outline-none text-center mb-1.5"
+                value={newSceneName}
+                onChange={e => setNewSceneName(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && handleAddScene()}
+              />
+              <div className="flex gap-1">
+                <button onClick={handleAddScene} className="rounded-xl bg-primary px-2 py-1 text-[10px] text-primary-foreground">确定</button>
+                <button onClick={() => setShowAddScene(false)} className="rounded-xl bg-secondary px-2 py-1 text-[10px] text-secondary-foreground">取消</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => setShowAddScene(true)}
+              className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col items-center justify-center hover:shadow-sm transition-shadow" style={{ height: '146px' }}>
+              <Plus size={24} className="text-muted-foreground" />
+              <p className="text-[11px] text-muted-foreground mt-1">添加</p>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Module 2: My Favorites horizontal scroll ── */}
+      <div className="mt-4">
+        <h3 className="text-sm font-semibold text-foreground mb-2.5 px-1 flex items-center gap-1.5">
+          <Heart size={16} className="text-red-400" fill="currentColor" />
+          我的喜欢
+        </h3>
+        {favorites.length > 0 ? (
+          <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 scroll-smooth" style={{ scrollSnapType: "x mandatory" }}>
+            {favorites.map((fav) => (
+              <div
+                key={fav.favoritedAt}
+                onClick={() => setFullscreenImage(fav.thumbnail || null)}
+                className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col hover:shadow-sm transition-shadow relative group cursor-pointer"
+                style={{ scrollSnapAlign: "start" }}
+              >
+                <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
+                  {fav.thumbnail ? (
+                    <img src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
+                      <Heart size={24} strokeWidth={1.5} />
+                      <span className="text-[10px]">暂无预览</span>
+                    </div>
+                  )}
+                </div>
+                <div className="py-1.5 px-2 text-center w-full">
+                  <p className="text-[11px] font-medium text-foreground truncate">
+                    {fav.scene || "穿搭"}
+                    {fav.season ? ` · ${fav.season.replace(/[^\u4e00-\u9fa5]/g, "")}` : ""}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">{fav.date}</p>
+                </div>
+                <button
+                  onClick={e => { e.stopPropagation(); handleDeleteFavorite(fav.favoritedAt); }}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-neutral-200/70 hover:bg-red-400 hover:text-white text-neutral-500 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
+                  title="移除收藏"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-8 text-neutral-300 gap-2">
+            <Heart size={32} strokeWidth={1.5} className="text-neutral-200" />
+            <p className="text-xs text-muted-foreground">还没有收藏穿搭</p>
+            <p className="text-[10px] text-muted-foreground/60">在今日穿搭点击爱心即可保存</p>
+          </div>
+        )}
+      </div>
+
+      {/* Wardrobe statistics */}
+      <WardrobeStats />
+
+      {/* ── Date detail lightbox ── */}
+      {selectedRecord && selectedRecord.thumbnail && (
+        <div className="fixed inset-0 z-[200] bg-white/95 flex items-center justify-center p-4" onClick={() => setSelectedRecord(null)}>
+          <div className="flex flex-col items-center max-w-[90vw]" onClick={e => e.stopPropagation()}>
+            <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT} w-full`}>
+              <img src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
+            </div>
+            {(selectedRecord.scene || selectedRecord.season) && (
+              <div className="flex items-center gap-2 mt-3">
+                {selectedRecord.scene && <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary flex items-center gap-1"><MapPin size={11} /> {selectedRecord.scene}</span>}
+                {selectedRecord.season && <span className="rounded-full bg-secondary px-3 py-1 text-[11px] text-muted-foreground">{selectedRecord.season}</span>}
+              </div>
+            )}
+            <div className="flex items-center gap-2 mt-3">
+              <button onClick={e => { e.stopPropagation(); handleDeleteOutfit(selectedRecord.date); }} className="rounded-full bg-white border border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-500 hover:bg-red-50 hover:text-red-500 hover:border-red-200 flex items-center gap-1 transition-colors"><Trash2 size={12} /> 删除</button>
+              <button onClick={e => { e.stopPropagation(); setSelectedRecord(null); setQuickAddDate(selectedRecord.date); setQuickAddItems(selectedRecord.items || []); setQuickAddSeason(selectedRecord.season || ""); setQuickAddScene(selectedRecord.scene || ""); setQuickAddOpen(true); }} className="rounded-full bg-primary px-4 py-1.5 text-[11px] font-medium text-primary-foreground flex items-center gap-1 hover:bg-primary/90 transition-colors">编辑穿搭</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {selectedRecord && !selectedRecord.thumbnail && selectedRecord.items.length > 0 && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/95" onClick={() => setSelectedRecord(null)}>
+          <div className="glass-card p-5 w-[80vw] max-w-sm animate-fade-in relative" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setSelectedRecord(null)} className="absolute top-2 right-2"><X size={16} /></button>
+            <h3 className="text-sm font-semibold mb-1.5">{selectedRecord.date} 穿搭</h3>
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              {selectedRecord.items.map((item) => (
+                <div key={item.id} className="rounded-2xl overflow-hidden bg-secondary/40 aspect-square flex items-center justify-center">
+                  {item.imageUrl ? (
+                    <CachedImage src={item.imageUrl} alt={item.name || item.category} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-xs text-neutral-400 truncate">{item.name || item.category}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+            {selectedRecord.weather && (
+              <p className="text-xs text-muted-foreground mb-1">{selectedRecord.weather.icon} {selectedRecord.weather.temp}°C · {selectedRecord.weather.desc}</p>
+            )}
+            {selectedRecord.scene && (
+              <p className="text-xs text-primary font-medium mb-1">📍 {selectedRecord.scene}</p>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {selectedRecord.items.map((item) => (
+                <span key={item.id} className="rounded-full bg-secondary px-2.5 py-0.5 text-xs">{item.name}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {selectedRecord && !selectedRecord.thumbnail && selectedRecord.items.length === 0 && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/95" onClick={() => setSelectedRecord(null)}>
+          <div className="glass-card p-5 w-[80vw] max-w-sm animate-fade-in relative" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setSelectedRecord(null)} className="absolute top-2 right-2"><X size={16} /></button>
+            <div className="text-center py-4">
+              <p className="text-xs text-muted-foreground mb-3">该日期暂无穿搭记录</p>
+              <button onClick={() => { setSelectedRecord(null); setQuickAddDate(selectedRecord.date); setQuickAddItems([]); setQuickAddSeason(""); setQuickAddScene(""); setQuickAddOpen(true); }} className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground">
+                <Plus size={12} /> 补充当日穿搭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Scene expanded lightbox ── */}
+      {expandedScene && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-white/95" onClick={() => setExpandedScene(null)}>
+          <div className="glass-card p-4 w-[90vw] max-w-md animate-fade-in relative max-h-[85vh] overflow-hidden flex flex-col rounded-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                <MapPin size={14} className="text-primary" />
+                {expandedScene}
+              </h3>
+              <button onClick={() => setExpandedScene(null)}><X size={18} /></button>
+            </div>
+            {sceneOutfits.length === 0 ? (
+              <p className="text-xs text-muted-foreground text-center py-8">暂无该场景的穿搭记录</p>
+            ) : (
+              <div className="overflow-y-auto flex-1">
+                <div className="grid grid-cols-2 gap-3">
+                  {sceneOutfits.map((outfit, i) => (
+                    <div key={i} className="rounded-2xl bg-white border border-neutral-100 overflow-hidden relative group">
+                      {outfit.thumbnail ? (
+                        <button
+                          onClick={() => setFullscreenImage(outfit.thumbnail!)}
+                          className={`w-full flex items-center justify-center p-2 ${THUMB_GRADIENT}`}
+                        >
+                          <img src={outfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                        </button>
+                      ) : outfit.items.length > 0 ? (
+                        <div className={`grid gap-px ${outfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                          {outfit.items.map((item, j) => (
+                            <div key={j} className="bg-secondary/20 flex items-center justify-center overflow-hidden aspect-square">
+                              {item.imageUrl ? (
+                                <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-[8px] text-neutral-400">{item.category}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center bg-secondary/20" style={{ minHeight: '80px' }}>
+                          <span className="text-xs text-neutral-300">-</span>
+                        </div>
+                      )}
+                      <button
+                        onClick={e => { e.stopPropagation(); handleDeleteOutfit(outfit.date); }}
+                        className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-neutral-300/70 hover:bg-red-400 hover:text-white text-neutral-600 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto z-10"
+                        title="删除穿搭"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Fullscreen image lightbox (white bg only) ── */}
+      {fullscreenImage && (
+        <div className="fixed inset-0 z-[200] bg-white/95 flex items-center justify-center p-4" onClick={() => setFullscreenImage(null)}>
+          <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT}`}>
+            <img src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
+          </div>
+        </div>
+      )}
+
+      {/* ── Quick Add Outfit Modal ── */}
+      {quickAddOpen && (
+        <div className="fixed inset-0 z-[300] bg-black/20 backdrop-blur-sm flex items-end sm:items-center justify-center" onClick={() => setQuickAddOpen(false)}>
+          <div className="w-full sm:w-[420px] max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col animate-slide-up" onClick={e => e.stopPropagation()}>
+            {/* Header — 单行布局: 日期 | 季节+场景 | 保存 */}
+            <div className="shrink-0 px-4 pt-4 pb-2 border-b border-neutral-100 overflow-visible">
+              <div className="flex items-center justify-between">
+                {/* 左侧：日期 */}
+                <span className="text-[13px] text-muted-foreground shrink-0">
+                  记录 {quickAddDate.replace(/^(\d+)-(\d+)-(\d+)$/, (_,y,m,d) => `${parseInt(m)}月${parseInt(d)}日`)} 穿搭
+                </span>
+                {/* 中间偏右：季节 + 场景 */}
+                <div className="flex items-center gap-2.5 mx-3">
+                  <DropdownMenu
+                    value={quickAddSeason}
+                    onChange={(v) => setQuickAddSeason(v)}
+                    placeholder="季节"
+                    direction="auto"
+                    triggerClassName={`rounded-full px-2.5 py-0.5 text-[11px] outline-none cursor-pointer transition-colors ${quickAddSeason ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    items={[
+                      { value: "春 🌸", label: "🌸 春" },
+                      { value: "夏 ☀️", label: "☀️ 夏" },
+                      { value: "秋 🍂", label: "🍂 秋" },
+                      { value: "冬 ❄️", label: "❄️ 冬" },
+                    ]}
+                  />
+                  <DropdownMenu
+                    value={quickAddScene}
+                    onChange={(v) => setQuickAddScene(v)}
+                    placeholder="场景"
+                    direction="auto"
+                    triggerClassName={`rounded-full px-2.5 py-0.5 text-[11px] outline-none cursor-pointer transition-colors ${quickAddScene ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    items={quickAddAllScenes.map(s => ({ value: s, label: s }))}
+                  />
+                </div>
+                {/* 右侧：保存 + 关闭 */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button onClick={handleQuickAddSave} disabled={quickAddSaving || quickAddItems.length === 0}
+                    className="rounded-full bg-neutral-800 px-3 py-1.5 text-[11px] font-medium text-white disabled:opacity-40 flex items-center gap-1 hover:bg-neutral-700 transition-colors">
+                    <CheckSquare size={13} />
+                    {quickAddSaving ? "保存中..." : "保存穿搭"}
+                  </button>
+                  <button onClick={() => setQuickAddOpen(false)} className="p-1.5 rounded-full hover:bg-secondary"><X size={18} /></button>
+                </div>
+              </div>
+            </div>
+
+            {/* Canvas */}
+            <div className="flex-1 overflow-y-auto" style={{ minHeight: 0 }}>
+              <div className="p-3">
+                <OutfitCanvas items={quickAddItems} onItemClick={item => setQuickAddItems(prev => prev.filter(i => i.id !== item.id))} />
+              </div>
+
+              {/* Wardrobe — horizontal category tabs + filtered grid, matching TodayOutfit */}
+              <div className="px-3 pb-3">
+                <p className="text-[11px] font-medium text-muted-foreground mb-2">衣橱 · 点击添加</p>
+                {quickWardrobe.length === 0 ? (
+                  <div className="text-center py-6"><p className="text-xs text-muted-foreground">衣橱为空，请先在数字衣橱添加衣物</p></div>
+                ) : (
+                  <>
+                    {/* Horizontal category tabs — exactly like TodayOutfit */}
+                    <div className="flex gap-1.5 overflow-x-auto pb-1 scroll-smooth">
+                      {["全部", ...[...new Set(quickWardrobe.map(i => i.category))]].map(cat => (
+                        <button key={cat} onClick={() => setQuickAddCat(cat)}
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${quickAddCat === cat ? 'bg-neutral-800 text-white' : 'bg-white text-neutral-500 border border-neutral-200'}`}
+                        >{cat}</button>
+                      ))}
+                    </div>
+                    {/* Item grid — max 2 rows, scroll for overflow */}
+                    <div className="mt-2 overflow-y-auto" style={{ maxHeight: "230px" }}>
+                    <div className="grid grid-cols-4 gap-2">
+                      {(quickAddCat === "全部" ? quickWardrobe : quickWardrobe.filter(i => i.category === quickAddCat)).map(item => {
+                        const added = quickActiveIds.has(item.id);
+                        return (
+                          <button key={item.id}
+                            onClick={() => {
+                              if (added) setQuickAddItems(prev => prev.filter(i => i.id !== item.id));
+                              else setQuickAddItems(prev => [...prev, item]);
+                            }}
+                            className={`rounded-xl overflow-hidden border transition-all ${added ? 'border-primary ring-1 ring-primary/30 opacity-100' : 'border-neutral-100 opacity-70 hover:opacity-100'}`}
+                          >
+                            <div className="aspect-square bg-secondary/20 flex items-center justify-center overflow-hidden">
+                              {item.imageUrl ? (
+                                <CachedImage src={item.imageUrl} alt={item.name || item.category} className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-[10px] text-neutral-400">{item.category}</span>
+                              )}
+                            </div>
+                            <div className="p-1 text-center">
+                              <p className="text-[10px] font-medium truncate">{item.name || item.category}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

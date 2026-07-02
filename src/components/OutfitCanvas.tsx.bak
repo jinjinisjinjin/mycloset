@@ -1,0 +1,251 @@
+import { useMemo, useState, useEffect, useRef } from "react";
+import type { ClothingItem } from "@/lib/store";
+import { autoCropImage } from "@/lib/autoCrop";
+
+// ── Classification ──
+const MAIN_CATEGORIES = new Set(["上衣", "外套", "连衣裙", "裤子", "裙子"]);
+const ACCESSORY_CATEGORIES = new Set(["鞋", "配饰", "鞋子", "包包", "帽子", "腰带", "围巾/丝巾/手套", "围巾", "丝巾", "手套", "项链", "耳环", "发饰", "耳环发饰"]);
+const DRESS_CATEGORIES = new Set(["连衣裙"]);
+
+interface OutfitCanvasProps {
+  items: ClothingItem[];
+  onItemClick?: (item: ClothingItem) => void;
+}
+
+/** Auto-cropped image — trims white/transparent padding on mount */
+function CroppedImage({ src, alt }: { src: string; alt: string }) {
+  const [cropped, setCropped] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    autoCropImage(src).then((url) => {
+      if (mountedRef.current) setCropped(url);
+    });
+    return () => { mountedRef.current = false; };
+  }, [src]);
+
+  if (cropped) {
+    return <img src={cropped} alt={alt} className="w-full h-full object-contain" />;
+  }
+  return <img src={src} alt={alt} className="w-full h-full object-contain" />;
+}
+
+function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (item: ClothingItem) => void; style: React.CSSProperties }) {
+  const src = item.imageUrl || undefined;
+  return (
+    <button
+      onClick={() => onClick?.(item)}
+      className="shrink-0 transition-transform hover:scale-105"
+      style={style}
+    >
+      {src ? (
+        <CroppedImage src={src} alt="" />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center">
+          <span className="text-[10px] text-neutral-300 truncate px-1">{item.name || item.category}</span>
+        </div>
+      )}
+    </button>
+  );
+}
+
+/** Pure-render adaptive canvas. No text, no borders, only images. */
+export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) {
+  const { mains, accessories } = useMemo(() => {
+    const m: ClothingItem[] = [];
+    const a: ClothingItem[] = [];
+    for (const item of items) {
+      if (MAIN_CATEGORIES.has(item.category)) m.push(item);
+      else if (ACCESSORY_CATEGORIES.has(item.category)) a.push(item);
+      else a.push(item);
+    }
+    return { mains: m, accessories: a };
+  }, [items]);
+
+  const accCount = accessories.length;
+  const mainCount = mains.length;
+  const showSplit = accCount >= 2 && mainCount > 0;
+  const hasMains = mainCount > 0;
+  const isEmpty = items.length === 0 || items.every(it => !it.imageUrl);
+
+  const totalCount = items.length;
+
+  const isSoloDress = mainCount === 1 && DRESS_CATEGORIES.has(mains[0].category);
+  const isTopPants = mainCount >= 2;
+
+  if (isEmpty) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <span className="text-sm text-neutral-300">快来搭一套～</span>
+      </div>
+    );
+  }
+
+  // ── 3-item grid: 2+1 split ──
+  if (totalCount === 3) {
+    return (
+      <div className="flex items-center justify-center h-full p-3">
+        <div className="h-full w-full rounded-2xl bg-neutral-100/60 overflow-hidden">
+          <div className="h-full w-full flex items-center justify-center bg-white rounded-2xl">
+            <div className="flex flex-wrap gap-2 justify-center items-center">
+              {accessories.map((item) => (
+                <ItemThumb
+                  key={item.id}
+                  item={item}
+                  onClick={onItemClick}
+                  style={{ width: "min(18vw, 70px)", height: "min(18vw, 70px)" }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Scenario 1: split — left white card + right white card, equal height, on gray wrap ──
+  if (showSplit) {
+    const accScale = 0.75;
+    const accBaseSize = 80;
+
+    return (
+      <div className="flex justify-center h-full overflow-hidden" style={{ padding: "0.5rem 0.5rem 0 0.5rem" }}>
+        <div className="h-full w-full rounded-2xl bg-neutral-100/60 overflow-hidden flex gap-1.5 p-1.5">
+          {/* Left white column */}
+          <div className="flex-1 rounded-2xl bg-white flex flex-col items-center justify-center overflow-hidden"
+            style={{ flex: "0 0 65%", paddingTop: "min(2vh, 0.5rem)", paddingBottom: "min(2vh, 0.5rem)" }}>
+            <div className="flex flex-col items-center justify-center gap-1.5 w-full h-full">
+              {mains.map((item) => {
+                const scale = isSoloDress ? 1.3 : 0.8;
+                const pxW = Math.round(220 * scale);
+                return (
+                  <ItemThumb
+                    key={item.id}
+                    item={item}
+                    onClick={onItemClick}
+                    style={{
+                      width: `${Math.round(48 * scale)}vw`,
+                      maxWidth: `${pxW}px`,
+                      height: isSoloDress ? "auto" : `${Math.round(52 * scale)}vw`,
+                      maxHeight: isSoloDress ? "min(55vh, 420px)" : `${Math.round(260 * scale)}px`,
+                      flex: isSoloDress ? "1 1 auto" : "0 0 auto",
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          {/* Right white column */}
+          <div className="rounded-2xl bg-white flex flex-col items-center justify-center overflow-hidden"
+            style={{ flex: "0 0 34%" }}>
+            <div className="flex flex-col items-center justify-center gap-1 w-full h-full">
+              {accessories.map((item) => (
+                <ItemThumb
+                  key={item.id}
+                  item={item}
+                  onClick={onItemClick}
+                  style={{
+                    width: `min(${Math.round(accBaseSize * accScale)}px, ${Math.round(18 * accScale)}vw)`,
+                    height: `min(${Math.round(accBaseSize * accScale)}px, ${Math.round(18 * accScale)}vw)`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── 3-item grid: 2+1 split ──
+  if (totalCount === 3) {
+    return (
+      <div className="flex items-center justify-center h-full" style={{ padding: "0.5rem 0.75rem 0 0.75rem" }}>
+        <div className="h-full w-full max-w-lg rounded-2xl bg-neutral-100/60 overflow-hidden">
+          <div className="h-full w-full bg-white rounded-2xl flex gap-2 p-3">
+            {/* Left column: 2 items */}
+            <div className="flex-1 flex flex-col gap-2">
+              {items.slice(0, 2).map((item) => (
+                <ItemThumb
+                  key={item.id}
+                  item={item}
+                  onClick={onItemClick}
+                  style={{ flex: "1 1 0", minHeight: 0 }}
+                />
+              ))}
+            </div>
+            {/* Right column: 1 item */}
+            <div className="flex-1">
+              <ItemThumb
+                key={items[2].id}
+                item={items[2]}
+                onClick={onItemClick}
+                style={{ width: "100%", height: "100%" }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── 4-item grid: 2×2 ──
+  if (totalCount === 4) {
+    return (
+      <div className="flex items-center justify-center h-full" style={{ padding: "0.5rem 0.75rem 0 0.75rem" }}>
+        <div className="h-full w-full max-w-lg rounded-2xl bg-neutral-100/60 overflow-hidden">
+          <div className="h-full w-full bg-white rounded-2xl grid grid-cols-2 grid-rows-2 gap-2 p-3">
+            {items.slice(0, 4).map((item) => (
+              <ItemThumb
+                key={item.id}
+                item={item}
+                onClick={onItemClick}
+                style={{ width: "100%", height: "100%" }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Scenario 2: single column, ≤1 accessory ──
+  const singleScale = isSoloDress ? 1.0 : isTopPants ? 0.7 : 1.0;
+  const mainW = `${Math.round(44 * singleScale)}vw`;
+  const mainMaxW = `${Math.round(200 * singleScale)}px`;
+  const mainH = isSoloDress ? ("auto" as const) : `${Math.round(54 * singleScale)}vw`;
+  const mainMaxH = isSoloDress ? "min(50vh, 380px)" : `${Math.round(260 * singleScale)}px`;
+
+  return (
+    <div className="flex items-center justify-center h-full overflow-hidden" style={{ padding: "0.5rem 0.75rem 0 0.75rem" }}>
+      <div className="h-full w-full max-w-lg rounded-2xl bg-neutral-100/60 overflow-hidden">
+        <div className="h-full w-full flex flex-col items-center justify-center bg-white rounded-2xl gap-2"
+          style={{ paddingTop: "min(2vh, 0.5rem)", paddingBottom: "0" }}>
+          {mains.map((item) => (
+            <ItemThumb
+              key={item.id}
+              item={item}
+              onClick={onItemClick}
+              style={{
+                width: mainW,
+                maxWidth: mainMaxW,
+                height: mainH,
+                maxHeight: mainMaxH,
+                flex: isSoloDress ? "1 1 auto" : "0 0 auto",
+              }}
+            />
+          ))}
+          {accessories.map((item) => (
+            <ItemThumb
+              key={item.id}
+              item={item}
+              onClick={onItemClick}
+              style={{ width: "min(18vw, 70px)", height: "min(18vw, 70px)" }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

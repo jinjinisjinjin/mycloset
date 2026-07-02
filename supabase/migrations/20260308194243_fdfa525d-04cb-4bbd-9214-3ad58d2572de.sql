@@ -1,0 +1,2 @@
+CREATE POLICY "Anyone can read clothing images" ON storage.objects FOR SELECT TO public USING (bucket_id = 'clothing-images');
+CREATE POLICY "Anyone can upload clothing images" ON storage.objects FOR INSERT TO public WITH CHECK (bucket_id = 'clothing-images');

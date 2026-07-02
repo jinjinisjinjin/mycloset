@@ -1,0 +1,230 @@
+import { useState, useEffect, useRef } from "react";
+import { ChevronLeft, Camera, Loader2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { loadProfile, UserProfile } from "@/lib/store";
+import { saveProfileSynced, loadProfileSynced } from "@/lib/profileSync";
+import { uploadAvatar } from "@/lib/storage";
+import { toast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
+const MAX_NAME = 12;
+const MAX_BIO = 30;
+
+export default function EditProfilePage() {
+  const navigate = useNavigate();
+  const [profile, setProfileState] = useState<UserProfile>(loadProfile);
+  const [name, setName] = useState(profile.name || "小衣橱");
+  const [bio, setBio] = useState(profile.bio || "");
+  const [avatar, setAvatar] = useState(profile.avatarUrl || "");
+  const [saving, setSaving] = useState(false);
+
+  // 云端同步：首次加载时从 Supabase 拉最新 profile
+  useEffect(() => {
+    loadProfileSynced().then((cloud) => {
+      if (cloud && (cloud.name !== profile.name || cloud.avatarUrl !== profile.avatarUrl || cloud.bio !== profile.bio)) {
+        setProfileState(cloud);
+        setName(cloud.name || "小衣橱");
+        setBio(cloud.bio || "");
+        setAvatar(cloud.avatarUrl || "");
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Track original values to detect changes
+  const originalName = useRef(profile.name || "小衣橱");
+  const originalBio = useRef(profile.bio || "");
+
+  const dirty = name !== originalName.current || bio !== originalBio.current;
+
+  const [showExitDialog, setShowExitDialog] = useState(false);
+  const pendingNav = useRef<(() => void) | null>(null);
+
+  const handleBack = () => {
+    (document.activeElement as HTMLElement)?.blur?.();
+    if (dirty) {
+      setShowExitDialog(true);
+      pendingNav.current = () => navigate('/profile');
+    } else {
+      navigate('/profile');
+    }
+  };
+
+  const handleSave = async () => {
+    (document.activeElement as HTMLElement)?.blur?.();
+    setSaving(true);
+    let url = avatar;
+
+    console.log("[编辑资料] 准备保存, name:", name, "bio:", bio, "avatar 长度:", avatar?.length || 0);
+
+    // 如果头像还是 base64（用户选择了新图片但还没上传），先上传到 Storage
+    if (avatar && avatar.startsWith("data:")) {
+      console.log("[编辑资料] 检测到 base64 头像，开始上传...");
+      const uploaded = await uploadAvatar(avatar, profile.id);
+      if (uploaded) {
+        url = uploaded;
+        setAvatar(url);
+        console.log("[编辑资料] 头像上传成功, URL:", url);
+      } else {
+        console.error("[编辑资料] 头像上传失败，上传返回空");
+        toast({ title: "头像上传失败", description: "其他资料仍会保存", variant: "destructive" });
+      }
+    }
+
+    const updated: UserProfile = {
+      ...profile,
+      name: name.trim() || "小衣橱",
+      bio: bio.trim(),
+      avatarUrl: url.startsWith("data:") ? "" : url,
+    };
+
+    console.log("[编辑资料] 调用 saveProfileSynced, avatarUrl:", updated.avatarUrl?.substring(0, 80));
+
+    try {
+      await saveProfileSynced(updated);
+      setProfileState(updated);
+      console.log("[编辑资料] 保存完成");
+      toast({ title: "资料已保存" });
+      setTimeout(() => navigate('/profile'), 100);
+    } catch (err: any) {
+      console.error("[编辑资料] 保存失败，完整错误:", err, err?.message, err?.stack);
+      toast({ title: "保存失败", description: err.message || "请重试", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => setAvatar(ev.target?.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const nameOver = name.length > MAX_NAME;
+  const bioOver = bio.length > MAX_BIO;
+
+  return (
+    <div className="min-h-[75vh] px-4 pt-4 bg-[#F7F7F7] flex flex-col page-noscale">
+      {/* Top bar */}
+      <div className="flex items-center mb-6">
+        <button onClick={handleBack} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm hover:bg-neutral-100 transition-colors relative z-10">
+          <ChevronLeft size={18} />
+        </button>
+        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-8 pointer-events-none">编辑资料</h1>
+        <button
+          onClick={handleSave}
+          disabled={nameOver || bioOver || saving}
+          className={`text-sm font-medium flex items-center gap-1 ${nameOver || bioOver || saving ? "text-muted-foreground" : "text-primary"}`}
+        >
+          {saving ? <><Loader2 size={14} className="animate-spin" /> 保存中</> : "保存"}
+        </button>
+      </div>
+
+      {/* Avatar */}
+      <div className="flex flex-col items-center gap-2 mb-6">
+        <label className="cursor-pointer">
+          <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#E0E0E0] bg-neutral-100 shadow-sm">
+            {avatar ? (
+              <img src={avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                {/* Rabbit SVG */}
+                <svg width="72" height="72" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="50" cy="50" r="48" fill="none" stroke="#CCC" strokeWidth="1.2" />
+                  <ellipse cx="34" cy="8" rx="10" ry="18" fill="none" stroke="#CCC" strokeWidth="1.2" />
+                  <ellipse cx="66" cy="8" rx="10" ry="18" fill="none" stroke="#CCC" strokeWidth="1.2" />
+                  <ellipse cx="50" cy="40" rx="24" ry="22" fill="none" stroke="#CCC" strokeWidth="1.2" />
+                  <circle cx="42" cy="37" r="3.5" fill="#CCC" />
+                  <circle cx="43" cy="35.5" r="1.2" fill="#FFF" />
+                  <circle cx="58" cy="37" r="3.5" fill="#CCC" />
+                  <circle cx="59" cy="35.5" r="1.2" fill="#FFF" />
+                  <path d="M48 43 L50 46 L52 43 Z" fill="none" stroke="#CCC" strokeWidth="1" strokeLinejoin="round" />
+                  <path d="M44 49 Q50 53 56 49" stroke="#CCC" strokeWidth="1" fill="none" strokeLinecap="round" />
+                  <ellipse cx="50" cy="70" rx="16" ry="12" fill="none" stroke="#CCC" strokeWidth="1.2" />
+                  <ellipse cx="38" cy="67" rx="5" ry="4" fill="none" stroke="#CCC" strokeWidth="0.8" />
+                  <ellipse cx="62" cy="67" rx="5" ry="4" fill="none" stroke="#CCC" strokeWidth="0.8" />
+                </svg>
+              </div>
+            )}
+          </div>
+          <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
+        </label>
+        <span className="text-xs text-muted-foreground">点击更换头像</span>
+      </div>
+
+      {/* Nickname */}
+      <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3">
+        <div className="flex items-center justify-between mb-1">
+          <label className="text-xs text-muted-foreground">昵称</label>
+          <span className={`text-[10px] ${nameOver ? "text-red-400" : "text-muted-foreground"}`}>
+            {name.length}/{MAX_NAME}
+          </span>
+        </div>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="小衣橱"
+          maxLength={MAX_NAME + 10}
+          className={`w-full text-sm outline-none bg-transparent ${nameOver ? "text-red-400" : "text-foreground"}`}
+        />
+        {nameOver && <p className="text-[10px] text-red-400 mt-0.5">昵称最多 {MAX_NAME} 个字</p>}
+      </div>
+
+      {/* Bio */}
+      <div className="bg-white rounded-xl px-4 py-3 shadow-sm">
+        <div className="flex items-center justify-between mb-1">
+          <label className="text-xs text-muted-foreground">个性签名</label>
+          <span className={`text-[10px] ${bioOver ? "text-red-400" : "text-muted-foreground"}`}>
+            {bio.length}/{MAX_BIO}
+          </span>
+        </div>
+        <input
+          value={bio}
+          onChange={(e) => setBio(e.target.value)}
+          placeholder="每一件衣服都值得记录"
+          maxLength={MAX_BIO + 10}
+          className={`w-full text-sm outline-none bg-transparent ${bioOver ? "text-red-400" : "text-foreground"}`}
+        />
+        {bioOver && <p className="text-[10px] text-red-400 mt-0.5">签名最多 {MAX_BIO} 个字</p>}
+      </div>
+
+      {/* Exit confirmation dialog */}
+      <Dialog open={showExitDialog} onOpenChange={setShowExitDialog}>
+        <DialogContent className="rounded-2xl max-w-xs">
+          <DialogHeader>
+            <DialogTitle className="text-center text-base">是否放弃修改？</DialogTitle>
+            <DialogDescription className="text-center text-xs text-muted-foreground">
+              你的昵称或个性签名尚未保存
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => {
+                setShowExitDialog(false);
+                setName(originalName.current);
+                setBio(originalBio.current);
+                pendingNav.current?.();
+              }}
+              className="flex-1 py-2.5 rounded-xl border border-[#E0E0E0] text-sm text-muted-foreground hover:bg-neutral-50 transition-colors"
+            >
+              放弃
+            </button>
+            <button
+              onClick={() => { setShowExitDialog(false); pendingNav.current = null; }}
+              className="flex-1 py-2.5 rounded-xl bg-primary text-white text-sm hover:bg-primary/90 transition-colors"
+            >
+              继续编辑
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
