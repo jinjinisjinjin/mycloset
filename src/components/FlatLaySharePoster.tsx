@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback, useEffect } from "react";
-import { X, Share2, Download } from "lucide-react";
+import { X, Share2, Download, RefreshCw } from "lucide-react";
 import { toPng } from "html-to-image";
 import { loadProfile } from "@/lib/store";
 
@@ -10,6 +10,51 @@ interface FlatLaySharePosterProps {
   weather?: { temp: number; desc: string; icon: string };
   scene?: string;
   season?: string;
+}
+
+/** blob:// URL → data: URL */
+async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
+  const resp = await fetch(blobUrl);
+  const blob = await resp.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** 等待所有 img 加载完成 */
+async function waitAllImages(el: HTMLElement, ms = 5000): Promise<void> {
+  const imgs = el.querySelectorAll<HTMLImageElement>("img");
+  await Promise.all(
+    Array.from(imgs).map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete && img.naturalWidth > 0) return resolve();
+          const done = () => resolve();
+          const t = setTimeout(done, ms);
+          img.addEventListener("load", () => { clearTimeout(t); done(); }, { once: true });
+          img.addEventListener("error", () => { clearTimeout(t); done(); }, { once: true });
+        })
+    )
+  );
+}
+
+/** 修复所有 blob:// 为 data: URL，返回还原函数 */
+async function fixBlobs(el: HTMLElement): Promise<() => void> {
+  const imgs = el.querySelectorAll<HTMLImageElement>("img");
+  const rollback: [HTMLImageElement, string][] = [];
+  for (const img of imgs) {
+    if (img.src.startsWith("blob:")) {
+      try {
+        const dataUrl = await blobUrlToDataUrl(img.src);
+        rollback.push([img, img.src]);
+        img.src = dataUrl;
+      } catch {}
+    }
+  }
+  return () => rollback.forEach(([img, orig]) => { img.src = orig; });
 }
 
 export default function FlatLaySharePoster({
@@ -23,25 +68,32 @@ export default function FlatLaySharePoster({
   const posterRef = useRef<HTMLDivElement>(null);
   const [generating, setGenerating] = useState(false);
   const [imageUrl, setImageUrl] = useState<string>("");
+  const [retryCount, setRetryCount] = useState(0);
   const profile = loadProfile();
 
-  // ── dates ──
   const today = new Date();
   const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
   const dateStr = `${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`;
   const dayStr = `周${weekdays[today.getDay()]}`;
 
-  // ── generate poster image ──
   const generateImage = useCallback(async () => {
     if (!posterRef.current || generating) return;
     setGenerating(true);
     try {
-      await new Promise((r) => setTimeout(r, 200));
-      const dataUrl = await toPng(posterRef.current, {
-        backgroundColor: "#ffffff",
-        pixelRatio: 2,
-      });
-      setImageUrl(dataUrl);
+      // 关键：等待所有图片加载完成再截图
+      await waitAllImages(posterRef.current);
+      // 修复 blob:// → data: URL
+      const restore = await fixBlobs(posterRef.current);
+      try {
+        await new Promise((r) => setTimeout(r, 100));
+        const dataUrl = await toPng(posterRef.current, {
+          backgroundColor: "#ffffff",
+          pixelRatio: 2,
+        });
+        setImageUrl(dataUrl);
+      } finally {
+        restore();
+      }
     } catch (e) {
       console.error("Poster generation failed:", e);
     } finally {
@@ -52,17 +104,15 @@ export default function FlatLaySharePoster({
   useEffect(() => {
     if (open) {
       setImageUrl("");
-      // Wait for render then generate
-      const t = setTimeout(generateImage, 400);
+      // 延迟确保 DOM 渲染完成
+      const t = setTimeout(generateImage, 500);
       return () => clearTimeout(t);
     }
-  }, [open]);
+  }, [open, retryCount]);
 
-  // ── convert dataURL → Blob ──
   const dataUrlToBlob = (url: string): Promise<Blob> =>
     fetch(url).then((r) => r.blob());
 
-  // ── native share ──
   const handleShare = async () => {
     if (!imageUrl) {
       alert("海报生成中，请稍后再试");
@@ -78,20 +128,16 @@ export default function FlatLaySharePoster({
       if (navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);
       } else {
-        // Fallback: download
         handleSave();
       }
     } catch (e: any) {
-      // User cancelled share — not an error
       if (e?.name !== "AbortError") {
         console.error("Share failed:", e);
-        // Fallback to save
         handleSave();
       }
     }
   };
 
-  // ── save to album ──
   const handleSave = async () => {
     if (!imageUrl) {
       alert("海报生成中，请稍后再试");
@@ -115,7 +161,6 @@ export default function FlatLaySharePoster({
 
   if (!open) return null;
 
-  // ── Font style ──
   const fangsong = { fontFamily: "'FangSong', '仿宋', 'STFangsong', 'Noto Serif SC', serif" };
 
   return (
@@ -133,13 +178,12 @@ export default function FlatLaySharePoster({
           className="rounded-3xl overflow-hidden bg-white shadow-xl"
           style={{ padding: "20px 20px 16px" }}
         >
-          {/* ═══ Top row: user info (left) + title (right) ═══ */}
+          {/* ═══ Top row ═══ */}
           <div className="flex items-center justify-between mb-4">
-            {/* Left: avatar + name + bio */}
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-full overflow-hidden border border-[#E0E0E0] bg-neutral-100 shrink-0">
                 {profile.avatarUrl ? (
-                  <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
+                  <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
                 ) : (
                   <svg width="36" height="36" viewBox="0 0 100 100" fill="none">
                     <circle cx="50" cy="50" r="48" fill="none" stroke="#CCC" strokeWidth="1.2" />
@@ -154,33 +198,17 @@ export default function FlatLaySharePoster({
                 )}
               </div>
               <div className="min-w-0">
-                <p
-                  className="text-[13px] font-bold text-[#222] truncate max-w-[120px]"
-                  style={{ ...fangsong, lineHeight: 1.2 }}
-                >
+                <p className="text-[13px] font-bold text-[#222] truncate max-w-[120px]" style={{ ...fangsong, lineHeight: 1.2 }}>
                   {profile.name || "小衣橱"}
                 </p>
-                <p
-                  className="text-[10px] text-[#999] truncate max-w-[120px] mt-1"
-                  style={{ ...fangsong, lineHeight: 1.2 }}
-                >
+                <p className="text-[10px] text-[#999] truncate max-w-[120px] mt-1" style={{ ...fangsong, lineHeight: 1.2 }}>
                   {profile.bio || "每一件衣服都值得记录"}
                 </p>
               </div>
             </div>
-
-            {/* Right: title + date */}
             <div className="text-right shrink-0 flex flex-col gap-1">
-              <p
-                className="text-[15px] font-bold text-[#222]"
-                style={{ ...fangsong, lineHeight: 1.2 }}
-              >
-                今日穿搭
-              </p>
-              <p
-                className="text-[10px] text-[#999]"
-                style={{ ...fangsong, lineHeight: 1.2 }}
-              >
+              <p className="text-[15px] font-bold text-[#222]" style={{ ...fangsong, lineHeight: 1.2 }}>今日穿搭</p>
+              <p className="text-[10px] text-[#999]" style={{ ...fangsong, lineHeight: 1.2 }}>
                 {dateStr} {dayStr}{season ? ` · ${season}` : ""}
               </p>
             </div>
@@ -192,13 +220,17 @@ export default function FlatLaySharePoster({
               <img
                 src={thumbnail}
                 alt="穿搭"
+                crossOrigin="anonymous"
                 className="w-full h-auto rounded-xl"
                 style={{ maxHeight: "52vh", objectFit: "contain" }}
               />
             </div>
           ) : (
-            <div className="mb-3 rounded-2xl bg-[#FAFAFA] h-40 flex items-center justify-center">
+            <div className="mb-3 rounded-2xl bg-[#FAFAFA] h-40 flex flex-col items-center justify-center gap-2">
               <p className="text-xs text-muted-foreground">暂无穿搭图</p>
+              {generating && (
+                <span className="text-[10px] text-neutral-400">生成中…</span>
+              )}
             </div>
           )}
 
@@ -221,10 +253,21 @@ export default function FlatLaySharePoster({
 
         {/* ═══════ Action buttons ═══════ */}
         <div className="mt-4 flex justify-center gap-4">
+          {!imageUrl && !generating && (
+            <button
+              onClick={() => setRetryCount(c => c + 1)}
+              className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95"
+            >
+              <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">
+                <RefreshCw size={20} className="text-primary" />
+              </div>
+              <span className="text-[10px] text-muted-foreground">重试生成</span>
+            </button>
+          )}
           <button
             onClick={handleShare}
-            disabled={generating}
-            className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95"
+            disabled={generating || !imageUrl}
+            className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95 disabled:opacity-40"
           >
             <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">
               {generating ? (
@@ -241,8 +284,8 @@ export default function FlatLaySharePoster({
 
           <button
             onClick={handleSave}
-            disabled={generating}
-            className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95"
+            disabled={generating || !imageUrl}
+            className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95 disabled:opacity-40"
           >
             <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">
               <Download size={20} className="text-primary" />

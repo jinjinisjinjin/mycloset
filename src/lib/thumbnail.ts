@@ -30,6 +30,25 @@ async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
   });
 }
 
+/** 等待元素内所有 <img> 加载完成（含异步 Image 解码） */
+async function waitForAllImages(el: HTMLElement, timeoutMs = 4000): Promise<void> {
+  const imgs = el.querySelectorAll<HTMLImageElement>("img");
+  if (imgs.length === 0) return;
+  const promises = Array.from(imgs).map(async (img) => {
+    // 已经加载完成且尺寸 > 0 → 跳过
+    if (img.complete && img.naturalWidth > 0) return;
+    return new Promise<void>((resolve) => {
+      const done = () => resolve();
+      const timeout = setTimeout(done, timeoutMs);
+      const cleanup = () => { clearTimeout(timeout); };
+      img.addEventListener("load", cleanup, { once: true });
+      img.addEventListener("loadend", done, { once: true });
+      img.addEventListener("error", done, { once: true });
+    });
+  });
+  await Promise.all(promises);
+}
+
 /** 将所有 blob:// src 替换为 data: URL，返回还原函数 */
 async function fixBlobImages(el: HTMLElement): Promise<() => void> {
   const imgs = el.querySelectorAll<HTMLImageElement>("img");
@@ -155,12 +174,15 @@ export async function generateOutfitThumbnail(
     return "";
   }
 
-  // 修复 blob:// → data: URL
+  // 1. 等待所有图片加载完成（移动端关键 — 图片异步加载可能导致截图空白）
+  await waitForAllImages(el);
+
+  // 2. 修复 blob:// → data: URL
   const restore = await fixBlobImages(el);
 
   try {
-    // 等待布局稳定
-    await new Promise((r) => setTimeout(r, 80));
+    // 3. 再等一帧确保布局稳定
+    await new Promise((r) => setTimeout(r, 100));
     const pngDataUrl = await toPng(el, {
       backgroundColor: "#ffffff",
       pixelRatio: 2,
