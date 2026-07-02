@@ -561,7 +561,7 @@ export default function TodayOutfit() {
               value={scene}
               onChange={(v) => setScene(v)}
               placeholder="出行场景"
-              triggerClassName="py-0.5 text-xs outline-none cursor-pointer"
+              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
               items={allScenes.map(s => ({ value: s, label: s }))}
               customActions={[
                 { value: "__custom__", label: "+ 自定义场景", onClick: () => {
@@ -595,7 +595,7 @@ export default function TodayOutfit() {
               value={season}
               onChange={(v) => setSeason(v)}
               placeholder="季节"
-              triggerClassName="py-0.5 text-xs outline-none cursor-pointer"
+              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
               items={[
                 { value: "春", label: "🌸 春" },
                 { value: "夏", label: "☀️ 夏" },
