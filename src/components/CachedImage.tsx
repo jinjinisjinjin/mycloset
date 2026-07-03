@@ -18,7 +18,7 @@ type CachedImageProps = Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> &
   src: string;
 };
 
-export default function CachedImage({ src, alt, className, style, ...rest }: CachedImageProps) {
+export default function CachedImage({ src, alt, className, style, originalSrc, ...rest }: CachedImageProps & { originalSrc?: string }) {
   const [displayUrl, setDisplayUrl] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
   const lastFetchedRef = useRef<string>("");
@@ -93,6 +93,7 @@ export default function CachedImage({ src, alt, className, style, ...rest }: Cac
       src={displayUrl || src}
       alt={alt || ""}
       className={className}
+      data-original-src={originalSrc || src}
       style={{
         ...style,
         transition: "opacity 0.3s ease",

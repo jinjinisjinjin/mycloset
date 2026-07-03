@@ -51,16 +51,33 @@ export async function convertAllImagesToBase64(el: HTMLElement): Promise<() => v
   const imgs = Array.from(el.querySelectorAll<HTMLImageElement>("img"));
   const rollback: [HTMLImageElement, string][] = [];
   let converted = 0;
+  let skipped = 0;
 
   for (const img of imgs) {
     const origSrc = img.src;
+
     // 跳过空/about:blank/本页面 URL
     if (!origSrc || origSrc === window.location.href || origSrc.startsWith("about:")) continue;
     // 已经是 base64 且已加载完成 → 跳过
     if (origSrc.startsWith("data:") && img.complete && img.naturalWidth > 0) continue;
 
-    const base64 = await imgUrlToBase64(origSrc);
-    if (!base64) continue;
+    // ═══════════════════════════════════════════
+    // 优先使用 data-original-src（稳定的云端 URL）
+    // 避免移动端 WebKitBlobResource 错误
+    // ═══════════════════════════════════════════
+    const stableSrc = img.dataset.originalSrc || "";
+    const fetchUrl = (stableSrc && stableSrc.startsWith("http")) ? stableSrc : origSrc;
+
+    if (fetchUrl !== origSrc) {
+      console.log("[截图] 使用原始URL: " + fetchUrl.slice(0, 100));
+    }
+
+    const base64 = await imgUrlToBase64(fetchUrl);
+    if (!base64) {
+      skipped++;
+      console.warn("[截图] 跳过无法加载的图片: " + fetchUrl.slice(0, 80));
+      continue;
+    }
 
     rollback.push([img, origSrc]);
     converted++;
@@ -71,19 +88,13 @@ export async function convertAllImagesToBase64(el: HTMLElement): Promise<() => v
       const t = setTimeout(done, 5000);
 
       const onDone = () => { clearTimeout(t); resolve(); };
-      if (img.complete && img.naturalWidth > 0) {
-        // 同源 data: 可能瞬间完成，先设 src 再等一帧
-        img.src = base64;
-        requestAnimationFrame(onDone);
-      } else {
-        img.addEventListener("load", () => onDone(), { once: true });
-        img.addEventListener("error", () => onDone(), { once: true });
-        img.src = base64;
-      }
+      img.addEventListener("load", () => onDone(), { once: true });
+      img.addEventListener("error", () => { skipped++; onDone(); }, { once: true });
+      img.src = base64;
     });
   }
 
-  console.log(`[Blob修复] 已将 ${converted} 张图片转为 Base64`);
+  console.log(`[截图] 转换完成：${converted} 张成功，${skipped} 张跳过`);
   return () => {
     for (const [img, orig] of rollback) img.src = orig;
   };

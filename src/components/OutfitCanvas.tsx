@@ -23,9 +23,9 @@ function CroppedImage({ src, alt }: { src: string; alt: string }) {
   }, [src]);
 
   if (cropped) {
-    return <CachedImage src={cropped} alt={alt} className="w-full h-full object-contain" />;
+    return <CachedImage src={cropped} alt={alt} className="w-full h-full object-contain" originalSrc={src} />;
   }
-  return <CachedImage src={src} alt={alt} className="w-full h-full object-contain" />;
+  return <CachedImage src={src} alt={alt} className="w-full h-full object-contain" originalSrc={src} />;
 }
 
 function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (item: ClothingItem) => void; style: React.CSSProperties }) {
