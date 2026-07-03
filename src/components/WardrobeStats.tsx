@@ -50,13 +50,13 @@ function normalizeSeason(raw: string): string {
   return s;
 }
 
-/** 从穿搭记录中统计场景/风格频次 */
+/** 从穿搭记录中统计风格频次 */
 function computeStyleData(outfits: OutfitRecord[]) {
   const map: Record<string, number> = {};
   outfits.forEach((o) => {
-    const scene = o.scene?.trim();
-    if (!scene) return;
-    map[scene] = (map[scene] || 0) + 1;
+    const s = o.style?.trim();
+    if (!s) return;
+    map[s] = (map[s] || 0) + 1;
   });
   const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((s, [, v]) => s + v, 0);
@@ -118,7 +118,6 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
     `${name} ${(percent * 100).toFixed(0)}%`;
 
   const stylePieData = styleResult.entries.map(([k, v]) => ({ name: k, value: v }));
-  const topStyle = styleResult.entries[0];
 
   return (
     <div className="grid grid-cols-2 gap-3 mt-4">
@@ -245,55 +244,45 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
         </div>
       )}
 
-      {/* Style card */}
-      <div className="glass-card p-3 flex flex-col items-center col-span-2">
-        <p className="text-xs font-semibold text-foreground mb-2">风格偏好</p>
-        {topStyle ? (
-          <div className="flex items-center gap-4 w-full justify-center">
-            <div className="flex flex-col items-center">
-              <span className="text-2xl font-bold text-primary">
-                {topStyle[0]}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {((topStyle[1] / styleResult.total) * 100).toFixed(0)}%
-              </span>
-            </div>
-            {stylePieData.length > 1 && (
-              <ResponsiveContainer width="140" height={100}>
-                <PieChart>
-                  <Pie
-                    data={stylePieData}
-                    dataKey="value"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={42}
-                    innerRadius={18}
-                    paddingAngle={2}
-                  >
-                    {stylePieData.map((_, i) => (
-                      <Cell key={i} fill={STYLE_COLORS[i % STYLE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-            {stylePieData.length > 1 && (
-              <div className="flex flex-col gap-0.5">
-                {stylePieData.slice(0, 5).map((d, i) => (
-                  <span key={d.name} className="flex items-center gap-1 text-[9px] text-muted-foreground">
-                    <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ backgroundColor: STYLE_COLORS[i % STYLE_COLORS.length] }} />
-                    {d.name} {((d.value / styleResult.total) * 100).toFixed(0)}%
-                  </span>
+      {/* Style pie */}
+      {stylePieData.length > 0 ? (
+        <div className="glass-card p-3 flex flex-col items-center col-span-2">
+          <p className="text-xs font-semibold text-foreground mb-2">风格偏好</p>
+          <ResponsiveContainer width="100%" height={160}>
+            <PieChart>
+              <Pie
+                data={stylePieData}
+                dataKey="value"
+                cx="50%"
+                cy="50%"
+                outerRadius={60}
+                innerRadius={28}
+                paddingAngle={2}
+                label={renderLabel}
+                labelLine={false}
+                fontSize={8}
+              >
+                {stylePieData.map((_, i) => (
+                  <Cell key={i} fill={STYLE_COLORS[i % STYLE_COLORS.length]} />
                 ))}
-              </div>
-            )}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="flex flex-wrap justify-center gap-1.5 mt-2">
+            {stylePieData.map((d, i) => (
+              <span key={d.name} className="flex items-center gap-0.5 text-[9px] text-muted-foreground">
+                <span className="w-2 h-2 rounded-full inline-block shrink-0" style={{ backgroundColor: STYLE_COLORS[i % STYLE_COLORS.length] }} />
+                {d.name} {((d.value / styleResult.total) * 100).toFixed(0)}%
+              </span>
+            ))}
           </div>
-        ) : (
-          <p className="text-xs text-muted-foreground py-2">
-            暂无穿搭记录，在「今日穿搭」保存后解锁风格分析
-          </p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="glass-card p-3 flex flex-col items-center col-span-2">
+          <p className="text-xs font-semibold text-foreground mb-2">风格偏好</p>
+          <p className="text-xs text-muted-foreground py-4">暂无穿搭记录，在「今日穿搭」保存后解锁风格分析</p>
+        </div>
+      )}
     </div>
   );
 }
