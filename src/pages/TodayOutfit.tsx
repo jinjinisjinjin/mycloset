@@ -408,10 +408,10 @@ export default function TodayOutfit() {
   const today = new Date();
   const seasonLabel = (() => {
     const m = today.getMonth() + 1;
-    if (m >= 3 && m <= 5) return "🌸春";
-    if (m >= 6 && m <= 8) return "☀️夏";
-    if (m >= 9 && m <= 11) return "🍁秋";
-    return "❄️冬";
+    if (m >= 3 && m <= 5) return "Spring";
+    if (m >= 6 && m <= 8) return "Summer";
+    if (m >= 9 && m <= 11) return "Autumn";
+    return "Winter";
   })();
   const todayLabel = `${today.getMonth() + 1}月${today.getDate()}日 周${["日","一","二","三","四","五","六"][today.getDay()]}`;
 
@@ -441,14 +441,15 @@ export default function TodayOutfit() {
                 <span className="text-base">{weather.icon}</span>
                 <span className="text-sm font-semibold">{Math.round(weather.temp)}°C</span>
                 <span className="text-xs text-neutral-400 hidden sm:inline">{weather.description}</span>
-                <span className="text-xs text-neutral-400 truncate">{weather.city}</span>
+                <span className="text-[10px] text-neutral-400 truncate">{weather.city}</span>
               </button>
             )}
           </div>
           {weatherAdvice && !weatherLoading && (
-            <p className="text-[11px] text-neutral-500 leading-tight pl-0.5 pt-0.5">
-              {seasonLabel} · {weatherAdvice}
-            </p>
+            <div className="flex items-start gap-2 pl-0.5 pt-0.5">
+              <span className="text-[13px] font-medium text-neutral-400 italic shrink-0 leading-tight">{seasonLabel}</span>
+              <p className="text-[11px] text-neutral-500 leading-snug">{weatherAdvice}</p>
+            </div>
           )}
         </div>
         <div className="shrink-0">

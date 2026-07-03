@@ -36,19 +36,43 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
     const up = rect.top > window.innerHeight * 0.45;
     setRenderUp(up);
 
-    setMenuStyle({
+    const menuWidth = Math.max(rect.width, 120);
+    let left = rect.left;
+    // 防止右侧溢出屏幕
+    if (left + menuWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - menuWidth - 8);
+    }
+
+    const style: React.CSSProperties = {
       position: "fixed",
-      left: `${rect.left}px`,
-      minWidth: `${Math.max(rect.width, 120)}px`,
-      ...(up
-        ? { bottom: `${window.innerHeight - rect.top + 4}px` }
-        : { top: `${rect.bottom + 4}px` }),
-    });
+      left: `${left}px`,
+      minWidth: `${menuWidth}px`,
+      maxWidth: `${window.innerWidth - 16}px`,
+    };
+
+    if (up) {
+      // 向上弹出，防止顶部溢出
+      const menuHeight = Math.min(items.length * 42 + (customActions?.length || 0) * 42 + 16, 260);
+      if (rect.top - menuHeight < 8) {
+        style.top = `${rect.bottom + 4}px`;
+      } else {
+        style.bottom = `${window.innerHeight - rect.top + 4}px`;
+      }
+    } else {
+      // 向下弹出，防止底部溢出
+      if (rect.bottom + 4 + 260 > window.innerHeight - 8) {
+        style.bottom = `${window.innerHeight - rect.top + 4}px`;
+      } else {
+        style.top = `${rect.bottom + 4}px`;
+      }
+    }
+
+    setMenuStyle(style);
 
     if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
     setOpen(true);
     setLeaving(false);
-  }, [direction, renderUp]);
+  }, [direction, renderUp, items.length, customActions?.length]);
 
   const toggle = useCallback(() => {
     if (leaving) return;
