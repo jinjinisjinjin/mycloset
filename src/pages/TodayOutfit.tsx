@@ -530,6 +530,7 @@ export default function TodayOutfit() {
             </div>
           </div>
         </div>
+      </div>
 
       <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
         <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
