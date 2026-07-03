@@ -224,7 +224,7 @@ export default function TodayOutfit() {
   // ── Auto-save draft whenever outfit state changes ──
   useEffect(() => {
     saveDraft(recommendedItems, season, scene, outfitStyle);
-  }, [recommendedItems, season, scene]);
+  }, [recommendedItems, season, scene, outfitStyle]);
   // ── Close wardrobe on outside clicks (except parallel-action buttons) ──
   useEffect(() => {
     if (!isWardrobeOpen) return;
