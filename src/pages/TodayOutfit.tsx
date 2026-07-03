@@ -354,7 +354,7 @@ export default function TodayOutfit() {
     setUndoStack(prev => [...prev, recommendedItems]);
     setRedoStack([]);
     setRecommendedItems([]);
-    toast({ title: "画布已清空" });
+    toast({ title: "画布已清空", duration: 1000 });
   };
 
   const handleApplyRecommend = () => {
@@ -533,7 +533,7 @@ export default function TodayOutfit() {
         </div>
       </div>
 
-      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
+      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${displayItems.length === 0 ? "pt-2" : "pt-0"} ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
         <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
 
         {/* Action buttons — right side, centered in gap */}

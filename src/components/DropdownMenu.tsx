@@ -36,18 +36,13 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
     const up = rect.top > window.innerHeight * 0.45;
     setRenderUp(up);
 
-    const menuWidth = Math.max(rect.width, 120);
-    // 弹窗向左偏移，不紧贴触发按钮
-    const leftOffset = -8;
-    let left = rect.left + leftOffset;
-    // 右侧预留固定安全边距 24px，永不贴屏
+    const menuWidth = 100;
+    let left = rect.left - 8;
     const rightMargin = 24;
     const leftMargin = 8;
-    // 右侧空间不足时向左挪，始终保留 24px 右边距
-    if (left + menuWidth > window.innerWidth - rightMargin) {
+    if (left + menuWidth + rightMargin > window.innerWidth) {
       left = window.innerWidth - menuWidth - rightMargin;
     }
-    // 同时保证不超出左侧
     if (left < leftMargin) {
       left = leftMargin;
     }
@@ -55,21 +50,23 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
     const style: React.CSSProperties = {
       position: "fixed",
       left: `${left}px`,
-      minWidth: `${menuWidth}px`,
+      width: `${menuWidth}px`,
       maxWidth: `${window.innerWidth - leftMargin - rightMargin}px`,
     };
 
+    // 限制弹窗高度最多显示 5 行，避免过长
+    const rowHeight = 38;
+    const maxVisible = 5;
+    const menuHeight = Math.min(items.length * rowHeight + (customActions?.length || 0) * rowHeight + 16, maxVisible * rowHeight + 16);
+
     if (up) {
-      // 向上弹出，防止顶部溢出
-      const menuHeight = Math.min(items.length * 42 + (customActions?.length || 0) * 42 + 16, 260);
       if (rect.top - menuHeight < 8) {
         style.top = `${rect.bottom + 4}px`;
       } else {
         style.bottom = `${window.innerHeight - rect.top + 4}px`;
       }
     } else {
-      // 向下弹出，防止底部溢出
-      if (rect.bottom + 4 + 260 > window.innerHeight - 8) {
+      if (rect.bottom + 4 + menuHeight > window.innerHeight - 8) {
         style.bottom = `${window.innerHeight - rect.top + 4}px`;
       } else {
         style.top = `${rect.bottom + 4}px`;
@@ -111,7 +108,7 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
       style={{
         ...menuStyle,
         boxShadow: "0px 4px 12px rgba(0,0,0,0.06)",
-        maxHeight: "260px",
+        maxHeight: "240px",
         overflowY: "auto",
       }}
       onAnimationEnd={() => {
