@@ -418,7 +418,7 @@ export default function TodayOutfit() {
   return (
     <div className="h-screen pb-16 flex flex-col bg-neutral-50/60 overflow-hidden">
       {/* ── Top: weather + advice (compact) + 品字形 ── */}
-      <div className="shrink-0 px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+      <div className="shrink-0 px-4 pt-2 pb-1 flex items-center justify-between gap-2">
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="flex items-center gap-1">
             <button

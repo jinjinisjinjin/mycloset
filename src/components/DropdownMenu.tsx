@@ -38,16 +38,18 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
 
     const menuWidth = Math.max(rect.width, 120);
     let left = rect.left;
-    // 防止右侧溢出屏幕
-    if (left + menuWidth > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - menuWidth - 8);
+    // 右侧预留固定边距，不贴屏幕边缘
+    const rightMargin = 12;
+    const leftMargin = 8;
+    if (left + menuWidth > window.innerWidth - rightMargin) {
+      left = Math.max(leftMargin, window.innerWidth - menuWidth - rightMargin);
     }
 
     const style: React.CSSProperties = {
       position: "fixed",
       left: `${left}px`,
       minWidth: `${menuWidth}px`,
-      maxWidth: `${window.innerWidth - 16}px`,
+      maxWidth: `${window.innerWidth - leftMargin - rightMargin}px`,
     };
 
     if (up) {
