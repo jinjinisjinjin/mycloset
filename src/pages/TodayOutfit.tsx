@@ -4,7 +4,7 @@ import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Hea
 import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
-import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
+import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
 import { saveOutfits, getOutfits, saveFavorites as saveFavoritesCloud, getFavorites } from "@/lib/storage";
 import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLocalFavorites, loadFavorites } from "@/lib/store";
 import DropdownMenu from "@/components/DropdownMenu";
@@ -13,16 +13,16 @@ import DropdownMenu from "@/components/DropdownMenu";
 const getDraftKey = () => {
   try { const settings = JSON.parse(localStorage.getItem("sk_settings") || "{}"); return `sk_today_draft_${settings.activeProfileId || "default"}`; } catch { return "sk_today_draft_default"; }
 };
-const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;function saveDraft(items: ClothingItem[], season: string, scene: string) {
-  try { safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, ts: Date.now() })); } catch {}
+const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;function saveDraft(items: ClothingItem[], season: string, scene: string, style: string) {
+  try { safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, style, ts: Date.now() })); } catch {}
 }
-function loadDraft(): { items: ClothingItem[]; season: string; scene: string } | null {
+function loadDraft(): { items: ClothingItem[]; season: string; scene: string; style: string } | null {
   try {
     const raw = localStorage.getItem(getDraftKey());
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (Date.now() - d.ts > 86400000) { localStorage.removeItem(getDraftKey()); return null; }
-    return { items: d.items || [], season: d.season || "", scene: d.scene || "" };
+    return { items: d.items || [], season: d.season || "", scene: d.scene || "", style: d.style || "" };
   } catch { return null; }
 }
 import { useApp } from "@/contexts/AppContext";
@@ -81,7 +81,9 @@ export default function TodayOutfit() {
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [season, setSeason] = useState(() => loadDraft()?.season || "");
   const [scene, setScene] = useState(() => loadDraft()?.scene || "");
+  const [outfitStyle, setOutfitStyle] = useState(() => loadDraft()?.style || "");
   const [customScenes, setCustomScenes] = useState<string[]>(() => loadCustomScenes());
+  const [customStyles, setCustomStyles] = useState<string[]>(() => loadCustomStyles());
   const [undoStack, setUndoStack] = useState<ClothingItem[][]>([]);
   const [redoStack, setRedoStack] = useState<ClothingItem[][]>([]);
   const [isFavorited, setIsFavorited] = useState(() => {
@@ -92,6 +94,7 @@ export default function TodayOutfit() {
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const allScenes = useMemo(() => getAllScenes(), [customScenes]);
+  const allStyles = useMemo(() => getAllStyles(), [customStyles]);
 
   const [outfitHistory, setOutfitHistory] = useState<OutfitRecord[]>([]);
   const displayItems = recommendedItems.length > 0 ? recommendedItems : [];
@@ -220,8 +223,8 @@ export default function TodayOutfit() {
 
   // ── Auto-save draft whenever outfit state changes ──
   useEffect(() => {
-    saveDraft(recommendedItems, season, scene);
-  }, [recommendedItems, season, scene]);
+    saveDraft(recommendedItems, season, scene, outfitStyle);
+  }, [recommendedItems, season, scene, outfitStyle]);
   // ── Close wardrobe on outside clicks (except parallel-action buttons) ──
   useEffect(() => {
     if (!isWardrobeOpen) return;
@@ -384,7 +387,7 @@ export default function TodayOutfit() {
     let thumbnail: string | undefined;
     try { thumbnail = await generateOutfitThumbnail() || undefined; } catch { /* silent */ }
     
-    const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: "default", season: season || undefined, scene: scene || undefined, thumbnail };
+    const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
@@ -555,56 +558,86 @@ export default function TodayOutfit() {
         )}
       </div>
 
-      {/* ── Scene & season bar ── */}
-      <div className="shrink-0 pl-2 pr-12" style={{ paddingTop: 0 }}>
-        <div className="mx-auto rounded-2xl bg-neutral-100/60 flex gap-1.5 px-1.5 py-0.5" style={{ width: "93%" }}>
-          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 65%", paddingTop: 1, paddingBottom: 1 }}>
-            <DropdownMenu
-              value={scene}
-              onChange={(v) => setScene(v)}
-              placeholder="出行场景"
-              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
-              items={allScenes.map(s => ({ value: s, label: s }))}
-              customActions={[
-                { value: "__custom__", label: "+ 自定义场景", onClick: () => {
-                  const s2 = prompt("输入自定义场景");
-                  if (s2 && s2.trim()) {
-                    const trimmed = s2.trim();
-                    const all = getAllScenes();
-                    if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
-                      const next = [...loadCustomScenes(), trimmed];
-                      saveCustomScenes(next);
-                      setCustomScenes(next);
-                      setScene(trimmed);
-                    }
-                  }
-                }},
-                ...(customScenes.length > 0 ? [{ value: "__delete__", label: "− 删除场景", onClick: () => {
-                  const del = prompt("输入要删除的场景标签名");
-                  if (del && del.trim()) {
-                    const customs = loadCustomScenes();
-                    const filtered = customs.filter(s => s !== del.trim());
-                    saveCustomScenes(filtered);
-                    setCustomScenes(filtered);
-                    if (scene === del.trim()) setScene("");
-                  }
-                }}] : []),
-              ]}
-            />
+      {/* ── 品字形：日期 + 场景/风格 ── */}
+      <div className="shrink-0 px-2 mt-1" style={{ maxWidth: 'calc(100% - 66px)', alignSelf: 'flex-end' }}>
+        <div className="rounded-xl border border-[#E8E2D8] overflow-hidden">
+          {/* 顶部通栏：日期 */}
+          <div className="px-3 py-1.5 text-center border-b border-[#E8E2D8]">
+            <span className="text-xs text-neutral-500">{todayLabel}</span>
           </div>
-          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 34%", paddingTop: 1, paddingBottom: 1 }}>
-            <DropdownMenu
-              value={season}
-              onChange={(v) => setSeason(v)}
-              placeholder="季节"
-              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
-              items={[
-                { value: "春", label: "🌸 春" },
-                { value: "夏", label: "☀️ 夏" },
-                { value: "秋", label: "🍁 秋" },
-                { value: "冬", label: "❄️ 冬" },
-              ]}
-            />
+          {/* 下层：左右两个等大格子 */}
+          <div className="flex divide-x divide-[#E8E2D8]">
+            {/* 左格：出行场景 */}
+            <div className="flex-1 py-1.5 flex items-center justify-center">
+              <DropdownMenu
+                value={scene}
+                onChange={(v) => setScene(v)}
+                placeholder="出行场景"
+                direction="auto"
+                triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
+                items={allScenes.map(s => ({ value: s, label: s }))}
+                customActions={[
+                  { value: "__custom__", label: "+ 自定义场景", onClick: () => {
+                    const s2 = prompt("输入自定义场景（1-4个汉字）");
+                    if (s2 && s2.trim()) {
+                      const trimmed = s2.trim();
+                      const all = getAllScenes();
+                      if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
+                        const next = [...loadCustomScenes(), trimmed];
+                        saveCustomScenes(next);
+                        setCustomScenes(next);
+                        setScene(trimmed);
+                      }
+                    }
+                  }},
+                  ...(customScenes.length > 0 ? [{ value: "__delete__", label: "− 删除场景", onClick: () => {
+                    const del = prompt("输入要删除的场景名");
+                    if (del && del.trim()) {
+                      const customs = loadCustomScenes();
+                      const filtered = customs.filter(s => s !== del.trim());
+                      saveCustomScenes(filtered);
+                      setCustomScenes(filtered);
+                      if (scene === del.trim()) setScene("");
+                    }
+                  }}] : []),
+                ]}
+              />
+            </div>
+            {/* 右格：穿搭风格 */}
+            <div className="flex-1 py-1.5 flex items-center justify-center">
+              <DropdownMenu
+                value={outfitStyle}
+                onChange={(v) => setOutfitStyle(v)}
+                placeholder="穿搭风格"
+                direction="auto"
+                triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
+                items={allStyles.map(s => ({ value: s, label: s }))}
+                customActions={[
+                  { value: "__custom__", label: "+ 自定义风格", onClick: () => {
+                    const s2 = prompt("输入自定义风格（1-4个汉字）");
+                    if (s2 && s2.trim()) {
+                      const trimmed = s2.trim();
+                      const all = getAllStyles();
+                      if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
+                        const next = [...loadCustomStyles(), trimmed];
+                        saveCustomStyles(next);
+                        setCustomStyles(next);
+                        setOutfitStyle(trimmed);
+                      }
+                    }
+                  }},
+                  ...(customStyles.length > 0 ? [{ value: "__delete__", label: "− 删除风格", onClick: () => {
+                    const del = prompt("输入要删除的风格名");
+                    if (del && del.trim()) {
+                      const filtered = loadCustomStyles().filter(s => s !== del.trim());
+                      saveCustomStyles(filtered);
+                      setCustomStyles(filtered);
+                      if (outfitStyle === del.trim()) setOutfitStyle("");
+                    }
+                  }}] : []),
+                ]}
+              />
+            </div>
           </div>
         </div>
       </div>

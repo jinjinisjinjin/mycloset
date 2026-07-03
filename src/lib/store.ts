@@ -149,6 +149,24 @@ export function getAllScenes(): string[] {
   return [...DEFAULT_OUTFIT_SCENES, ...loadCustomScenes()];
 }
 
+// 穿搭风格
+export const DEFAULT_OUTFIT_STYLES = ["简约", "日系", "通勤", "街头", "复古", "甜美", "运动", "法式", "极简", "美式"] as const;
+
+const CUSTOM_STYLES_KEY = () => `sk_custom_styles_${userScope()}`;
+
+export function loadCustomStyles(): string[] {
+  const data = localStorage.getItem(CUSTOM_STYLES_KEY());
+  return data ? JSON.parse(data) : [];
+}
+
+export function saveCustomStyles(styles: string[]) {
+  safeSetItem(CUSTOM_STYLES_KEY(), JSON.stringify(styles));
+}
+
+export function getAllStyles(): string[] {
+  return [...DEFAULT_OUTFIT_STYLES, ...loadCustomStyles()];
+}
+
 export interface OutfitRecord {
   date: string;
   items: ClothingItem[];
