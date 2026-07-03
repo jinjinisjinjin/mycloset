@@ -221,3 +221,62 @@ export function cacheKeyFromUrl(url: string): string {
     return url.replace(/[^a-zA-Z0-9_-]/g, "_").slice(-80);
   }
 }
+
+/**
+ * ── 用户上传图片的本地预览缓存 ──
+ * 保存时把图片压缩到 400px 宽，下次打开衣橱秒开。
+ */
+export async function cacheUploadPreview(itemId: string, imageUrl: string): Promise<void> {
+  try {
+    // 如果已经是云端 URL，下载后压缩缓存（用 cloud URL 的 key）
+    if (imageUrl.startsWith("https://")) {
+      // 先检查是否已有缓存
+      const existing = await getCachedImage(cacheKeyFromUrl(imageUrl));
+      if (existing) { URL.revokeObjectURL(existing); return; }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      const resp = await fetch(imageUrl, { signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!resp.ok) return;
+      const cloudBlob = await resp.blob();
+      // 压缩
+      const compressed = await compressImage(cloudBlob, 400);
+      await cacheImage(cacheKeyFromUrl(imageUrl), compressed);
+      return;
+    }
+    // base64/blob → 直接压缩缓存
+    const resp = await fetch(imageUrl);
+    const blob = await resp.blob();
+    const compressed = await compressImage(blob, 400);
+    // 用 itemId both as key
+    await cacheImage(`preview_${itemId}`, compressed);
+  } catch (e) {
+    console.warn("[imageCache] 上传预览缓存失败:", e);
+  }
+}
+
+/** 压缩图片至指定最大宽度 */
+async function compressImage(blob: Blob, maxWidth: number): Promise<Blob> {
+  const url = URL.createObjectURL(blob);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = reject;
+    i.src = url;
+  });
+  URL.revokeObjectURL(url);
+  const scale = Math.min(1, maxWidth / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => b ? resolve(b) : reject(new Error("toBlob failed")), "image/jpeg", 0.75);
+  });
+}
+
+/** 读取上传预览缓存 */
+export async function getCachedUploadPreview(itemId: string): Promise<string | null> {
+  return getCachedImage(`preview_${itemId}`);
+}

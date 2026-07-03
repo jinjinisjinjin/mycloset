@@ -48,7 +48,10 @@ export default function CachedImage({ src, alt, className, style, ...rest }: Cac
       lastFetchedRef.current = src;
 
       try {
-        const resp = await fetch(src, { mode: "cors" });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(src, { mode: "cors", signal: controller.signal });
+        clearTimeout(timeoutId);
         if (!resp.ok || cancelled) return;
         const blob = await resp.blob();
 
@@ -95,7 +98,17 @@ export default function CachedImage({ src, alt, className, style, ...rest }: Cac
         transition: "opacity 0.3s ease",
         opacity: loaded ? 1 : 0.4,
       }}
-      loading="lazy"
+      loading="eager"
+      onError={(e) => {
+        const img = e.currentTarget;
+        const url = img.src;
+        console.warn("[CachedImage] 加载失败:", url);
+        // 自动重试一次（2秒后）
+        if (!img.dataset.retried) {
+          img.dataset.retried = "1";
+          setTimeout(() => { if (img.isConnected) img.src = url; }, 2000);
+        }
+      }}
       {...rest}
     />
   );

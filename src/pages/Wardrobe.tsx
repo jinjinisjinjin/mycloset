@@ -3,7 +3,7 @@ import { processClothingImage } from "@/lib/processClothing";
 import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate } from "@/lib/sync";
-import { removeCachedImagesByPrefix } from "@/lib/imageCache";
+import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
 import { uploadToStorage } from "@/lib/storage";
 import { preprocessImage } from "@/lib/imagePreprocess";
 import { useApp } from "@/contexts/AppContext";
@@ -607,6 +607,7 @@ export default function Wardrobe() {
       setItems(updated);
       saveWardrobe(updated);
       allItems.forEach((it) => syncInsert(it).catch(() => {}));
+      allItems.forEach((it) => { if (it.imageUrl) cacheUploadPreview(it.id, it.imageUrl).catch(() => {}); });
       toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
       batchAccumulatorRef.current = [];
       setBatchClassifyMode(false);
@@ -717,6 +718,7 @@ export default function Wardrobe() {
       saveWardrobe(updated);
       // Sync to Supabase (best-effort, never blocks)
       syncInsert(item).catch(() => {});
+      cacheUploadPreview(itemId, imageUrl).catch(() => {});
       toast({ title: "✅ 已添加到衣橱" });
       resetForm();
     } catch (err: any) {

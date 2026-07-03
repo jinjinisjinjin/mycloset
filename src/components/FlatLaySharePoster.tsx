@@ -103,7 +103,7 @@ export default function FlatLaySharePoster({
         restore();
       }
     } catch (e) {
-      console.error("Poster generation failed:", e);
+      console.error("[SharePoster] 截图失败:", e);
     } finally {
       setGenerating(false);
     }
@@ -112,9 +112,38 @@ export default function FlatLaySharePoster({
   useEffect(() => {
     if (open) {
       setImageUrl("");
-      // 延迟确保 DOM 渲染完成
-      const t = setTimeout(generateImage, 500);
-      return () => clearTimeout(t);
+      setRetryCount(0);
+      let cancelled = false;
+      let attempts = 0;
+      const maxAttempts = 3;
+
+      const tryGenerate = async () => {
+        if (cancelled) return;
+        attempts++;
+        console.log("[SharePoster] 开始检测画布就绪 (第" + attempts + "次)");
+
+        // 等待 DOM 渲染
+        await new Promise(r => setTimeout(r, 600));
+        if (cancelled) return;
+
+        // 检查画布中图片是否就绪
+        const imgs = posterRef.current?.querySelectorAll?.("img");
+        if (imgs && imgs.length > 0) {
+          const allDone = Array.from(imgs).every(i => i.complete && i.naturalWidth > 0);
+          if (!allDone && attempts < maxAttempts) {
+            console.log("[SharePoster] 图片未就绪，500ms 后重试");
+            setTimeout(tryGenerate, 500);
+            return;
+          }
+        }
+
+        console.log("[SharePoster] 画布就绪，开始截图");
+        await generateImage();
+        if (!cancelled) console.log("[SharePoster] 截图完成");
+      };
+
+      tryGenerate();
+      return () => { cancelled = true; };
     }
   }, [open, retryCount]);
 
