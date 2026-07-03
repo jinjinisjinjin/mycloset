@@ -84,7 +84,7 @@ export default function ThumbnailCell({
   }, [src]);
 
   return (
-    <div className="relative w-full h-full">
+    <div className="relative w-full h-full flex items-center justify-center">
       {/* 骨架屏 */}
       {phase === "skeleton" && (
         <div className="absolute inset-0 animate-pulse bg-neutral-200 rounded-xl" />
