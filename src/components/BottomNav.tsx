@@ -1,8 +1,9 @@
-import { Grid3X3, Shirt, CalendarDays, User } from "lucide-react";
+import { Shirt, CalendarDays, User } from "lucide-react";
+import WardrobeIcon from "@/components/icons/WardrobeIcon";
 import { useLocation, useNavigate } from "react-router-dom";
 
 const tabs = [
-  { path: "/wardrobe", label: "数字衣橱", icon: Grid3X3 },
+  { path: "/wardrobe", label: "数字衣橱", icon: WardrobeIcon },
   { path: "/today", label: "今日穿搭", icon: Shirt },
   { path: "/calendar", label: "穿搭日历", icon: CalendarDays },
   { path: "/profile", label: "个人中心", icon: User },
