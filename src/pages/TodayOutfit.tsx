@@ -406,51 +406,65 @@ export default function TodayOutfit() {
   }, [recommendedItems]);
 
   const today = new Date();
+  const seasonLabel = (() => {
+    const m = today.getMonth() + 1;
+    if (m >= 3 && m <= 5) return "🌸春";
+    if (m >= 6 && m <= 8) return "☀️夏";
+    if (m >= 9 && m <= 11) return "🍁秋";
+    return "❄️冬";
+  })();
   const todayLabel = `${today.getMonth() + 1}月${today.getDate()}日 周${["日","一","二","三","四","五","六"][today.getDay()]}`;
 
   return (
     <div className="h-screen pb-16 flex flex-col bg-neutral-50/60 overflow-hidden">
-      {/* ── Top: weather strip + 品字形 ── */}
-      <div className="shrink-0 px-4 pt-3 pb-0.5 flex items-center justify-between gap-2">
-        <div className="flex items-center min-w-0 gap-1">
-          <button
-            onClick={() => { loadWeather(); setRetryKey(k => k + 1); }}
-            disabled={weatherLoading}
-            className="rounded-full p-1 hover:bg-neutral-200 transition-colors shrink-0 -ml-1"
-          >
-            <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
-          </button>
-          {weatherLoading ? (
-            <>
-              <Loader2 size={16} className="animate-spin text-neutral-300" />
-              <span className="text-xs text-neutral-400">定位中…</span>
-            </>
-          ) : (
+      {/* ── Top: weather + advice (compact) + 品字形 ── */}
+      <div className="shrink-0 px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+        <div className="flex-1 min-w-0 flex flex-col">
+          <div className="flex items-center gap-1">
             <button
-              onClick={() => setShowForecast(v => !v)}
-              className="flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-neutral-100 active:bg-neutral-200 transition-colors cursor-pointer shrink-0"
+              onClick={() => { loadWeather(); setRetryKey(k => k + 1); }}
+              disabled={weatherLoading}
+              className="rounded-full p-1 hover:bg-neutral-200 transition-colors shrink-0 -ml-1"
             >
-              <span className="text-base">{weather.icon}</span>
-              <span className="text-sm font-semibold">{Math.round(weather.temp)}°C</span>
-              <span className="text-xs text-neutral-400 hidden sm:inline">{weather.description}</span>
-              <span className="text-xs text-neutral-400 truncate">{weather.city}</span>
+              <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
             </button>
+            {weatherLoading ? (
+              <>
+                <Loader2 size={16} className="animate-spin text-neutral-300" />
+                <span className="text-xs text-neutral-400">定位中…</span>
+              </>
+            ) : (
+              <button
+                onClick={() => setShowForecast(v => !v)}
+                className="flex items-center gap-1.5 -ml-0.5 rounded-lg px-1 py-0.5 hover:bg-neutral-100 active:bg-neutral-200 transition-colors cursor-pointer shrink-0"
+              >
+                <span className="text-base">{weather.icon}</span>
+                <span className="text-sm font-semibold">{Math.round(weather.temp)}°C</span>
+                <span className="text-xs text-neutral-400 hidden sm:inline">{weather.description}</span>
+                <span className="text-xs text-neutral-400 truncate">{weather.city}</span>
+              </button>
+            )}
+          </div>
+          {weatherAdvice && !weatherLoading && (
+            <p className="text-[11px] text-neutral-500 leading-tight pl-0.5 pt-0.5">
+              {seasonLabel} · {weatherAdvice}
+            </p>
           )}
         </div>
         <div className="shrink-0">
           {/* 品字形：日期 + 场景/风格 */}
           <div className="rounded-xl border border-[#E8E2D8]">
-            <div className="px-3 py-1 text-center border-b border-[#E8E2D8]">
-              <span className="text-xs text-neutral-500">{todayLabel}</span>
+            <div className="px-2.5 py-0.5 text-center border-b border-[#E8E2D8]">
+              <span className="text-[11px] text-neutral-500">{todayLabel}</span>
             </div>
             <div className="flex divide-x divide-[#E8E2D8]">
-              <div className="w-[72px] h-[42px] flex items-center justify-center">
+              <div className="w-[64px] h-[36px] flex items-center justify-center">
                 <DropdownMenu
                   value={scene}
                   onChange={(v) => setScene(v)}
-                  placeholder="出行场景"
+                  placeholder="场景"
                   direction="auto"
-                  triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 w-full h-full flex items-center justify-center"
+                  triggerClassName="text-[11px] text-neutral-500 outline-none cursor-pointer leading-none min-h-0 w-full h-full flex items-center justify-center"
                   items={allScenes.map(s => ({ value: s, label: s }))}
                   customActions={[
                     { value: "__custom__", label: "+ 自定义场景", onClick: () => {
@@ -479,13 +493,13 @@ export default function TodayOutfit() {
                   ]}
                 />
               </div>
-              <div className="w-[72px] h-[42px] flex items-center justify-center">
+              <div className="w-[64px] h-[36px] flex items-center justify-center">
                 <DropdownMenu
                   value={outfitStyle}
                   onChange={(v) => setOutfitStyle(v)}
-                  placeholder="穿搭风格"
+                  placeholder="风格"
                   direction="auto"
-                  triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 w-full h-full flex items-center justify-center"
+                  triggerClassName="text-[11px] text-neutral-500 outline-none cursor-pointer leading-none min-h-0 w-full h-full flex items-center justify-center"
                   items={allStyles.map(s => ({ value: s, label: s }))}
                   customActions={[
                     { value: "__custom__", label: "+ 自定义风格", onClick: () => {
@@ -516,13 +530,6 @@ export default function TodayOutfit() {
             </div>
           </div>
         </div>
-      </div>
-      {/* Dressing advice */}
-      {weatherAdvice && !weatherLoading && (
-        <div className="shrink-0 px-4 pb-1">
-          <p className="text-[11px] text-neutral-500 leading-relaxed">{weatherAdvice}</p>
-        </div>
-      )}
 
       <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
         <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
