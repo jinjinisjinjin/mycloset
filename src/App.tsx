@@ -16,7 +16,6 @@ import WelcomePage from "@/pages/WelcomePage";
 import LoginPage from "@/pages/LoginPage";
 import ProfilePage from "@/pages/ProfilePage";
 import EditProfilePage from "@/pages/EditProfilePage";
-import BodyInfoPage from "@/pages/BodyInfoPage";
 import StylePrefPage from "@/pages/StylePrefPage";
 import AboutPage from "@/pages/AboutPage";
 import AccountSettingsPage from "@/pages/AccountSettingsPage";
@@ -43,7 +42,6 @@ const AppContent = () => {
       <Route path="/calendar" element={<OutfitCalendar />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/profile/edit" element={<EditProfilePage />} />
-      <Route path="/profile/body" element={<BodyInfoPage />} />
       <Route path="/profile/style" element={<StylePrefPage />} />
       <Route path="/profile/about" element={<AboutPage />} />
       <Route path="/settings" element={<AccountSettingsPage />} />

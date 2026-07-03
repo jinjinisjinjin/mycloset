@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, User, Shirt, CalendarDays, MapPin, Heart, Palette, Sparkles, Info, Camera, Pencil, Check, X, Settings, Cloud, CloudOff, LogIn, LogOut } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Sparkles, Info, Camera, Pencil, Check, X, Settings, Cloud, CloudOff, LogIn, LogOut } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -206,7 +206,6 @@ export default function ProfilePage() {
   // ── Menu items ──
   const menuItems = [
     { icon: Pencil, label: "编辑资料", path: "/profile/edit" },
-    { icon: User, label: "身材信息", path: "/profile/body" },
     { icon: Palette, label: "偏好风格", path: "/profile/style" },
     { icon: Info, label: "关于我们", path: "/profile/about" },
   ];

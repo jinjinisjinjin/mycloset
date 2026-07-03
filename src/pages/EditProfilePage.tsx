@@ -16,6 +16,9 @@ import {
 const MAX_NAME = 12;
 const MAX_BIO = 30;
 
+const BODY_TYPES = ["梨形", "苹果形", "H型", "沙漏型", "倒三角"] as const;
+type BodyType = (typeof BODY_TYPES)[number];
+
 export default function EditProfilePage() {
   const navigate = useNavigate();
   const [profile, setProfileState] = useState<UserProfile>(loadProfile);
@@ -23,6 +26,16 @@ export default function EditProfilePage() {
   const [bio, setBio] = useState(profile.bio || "");
   const [avatar, setAvatar] = useState(profile.avatarUrl || "");
   const [saving, setSaving] = useState(false);
+
+  // 身材信息
+  const [gender, setGender] = useState<"male" | "female">(profile.gender || "female");
+  const [height, setHeight] = useState(profile.height || 165);
+  const [weight, setWeight] = useState(profile.weight || 55);
+  const [bodyType, setBodyType] = useState<BodyType | undefined>((profile as any).bodyType);
+  const [shoulder, setShoulder] = useState<number | undefined>((profile as any).shoulder);
+  const [bust, setBust] = useState<number | undefined>((profile as any).bust);
+  const [waist, setWaist] = useState<number | undefined>((profile as any).waist);
+  const [hip, setHip] = useState<number | undefined>((profile as any).hip);
 
   // 云端同步：首次加载时从 Supabase 拉最新 profile
   useEffect(() => {
@@ -32,6 +45,14 @@ export default function EditProfilePage() {
         setName(cloud.name || "小衣橱");
         setBio(cloud.bio || "");
         setAvatar(cloud.avatarUrl || "");
+        setGender(cloud.gender || "female");
+        setHeight(cloud.height || 165);
+        setWeight(cloud.weight || 55);
+        setBodyType((cloud as any).bodyType);
+        setShoulder((cloud as any).shoulder);
+        setBust((cloud as any).bust);
+        setWaist((cloud as any).waist);
+        setHip((cloud as any).hip);
       }
     }).catch(() => {});
   }, []);
@@ -39,8 +60,25 @@ export default function EditProfilePage() {
   // Track original values to detect changes
   const originalName = useRef(profile.name || "小衣橱");
   const originalBio = useRef(profile.bio || "");
+  const originalGender = useRef(profile.gender || "female");
+  const originalHeight = useRef(profile.height || 165);
+  const originalWeight = useRef(profile.weight || 55);
+  const originalBodyType = useRef((profile as any).bodyType);
+  const originalShoulder = useRef((profile as any).shoulder);
+  const originalBust = useRef((profile as any).bust);
+  const originalWaist = useRef((profile as any).waist);
+  const originalHip = useRef((profile as any).hip);
 
-  const dirty = name !== originalName.current || bio !== originalBio.current;
+  const dirty = name !== originalName.current
+    || bio !== originalBio.current
+    || gender !== originalGender.current
+    || height !== originalHeight.current
+    || weight !== originalWeight.current
+    || bodyType !== originalBodyType.current
+    || shoulder !== originalShoulder.current
+    || bust !== originalBust.current
+    || waist !== originalWaist.current
+    || hip !== originalHip.current;
 
   const [showExitDialog, setShowExitDialog] = useState(false);
   const pendingNav = useRef<(() => void) | null>(null);
@@ -81,6 +119,14 @@ export default function EditProfilePage() {
       name: name.trim() || "小衣橱",
       bio: bio.trim(),
       avatarUrl: url.startsWith("data:") ? "" : url,
+      gender,
+      height,
+      weight,
+      bodyType: bodyType || undefined,
+      shoulder: shoulder || undefined,
+      bust: bust || undefined,
+      waist: waist || undefined,
+      hip: hip || undefined,
     };
 
     console.log("[编辑资料] 调用 saveProfileSynced, avatarUrl:", updated.avatarUrl?.substring(0, 80));
@@ -110,7 +156,7 @@ export default function EditProfilePage() {
   const bioOver = bio.length > MAX_BIO;
 
   return (
-    <div className="min-h-[75vh] px-4 pt-4 bg-[#F7F7F7] flex flex-col page-noscale">
+    <div className="h-screen overflow-y-auto px-4 pt-4 pb-24 bg-[#F7F7F7] flex flex-col page-noscale">
       {/* Top bar */}
       <div className="flex items-center mb-6">
         <button onClick={handleBack} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm hover:bg-neutral-100 transition-colors relative z-10">
@@ -194,13 +240,112 @@ export default function EditProfilePage() {
         {bioOver && <p className="text-[10px] text-red-400 mt-0.5">签名最多 {MAX_BIO} 个字</p>}
       </div>
 
+      {/* ── 身材信息 ── */}
+      <div className="mt-4">
+        <p className="text-xs text-muted-foreground mb-2 px-1">身材信息</p>
+
+        {/* Gender */}
+        <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3">
+          <label className="text-xs text-muted-foreground mb-1 block">性别</label>
+          <div className="flex gap-3">
+            {(["male", "female"] as const).map((g) => (
+              <button
+                key={g}
+                onClick={() => setGender(g)}
+                className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  gender === g ? "bg-primary text-white" : "bg-neutral-100 text-muted-foreground hover:bg-neutral-200"
+                }`}
+              >
+                {g === "male" ? "男" : "女"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Height / Weight */}
+        <div className="flex gap-3 mb-3">
+          <div className="flex-1 bg-white rounded-xl px-4 py-3 shadow-sm">
+            <label className="text-xs text-muted-foreground mb-1 block">身高</label>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                value={height || ""}
+                onChange={(e) => setHeight(Number(e.target.value) || 0)}
+                placeholder="165"
+                className="w-full text-sm text-foreground outline-none bg-transparent flex-1"
+              />
+              <span className="text-xs text-muted-foreground">cm</span>
+            </div>
+          </div>
+          <div className="flex-1 bg-white rounded-xl px-4 py-3 shadow-sm">
+            <label className="text-xs text-muted-foreground mb-1 block">体重</label>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                value={weight || ""}
+                onChange={(e) => setWeight(Number(e.target.value) || 0)}
+                placeholder="55"
+                className="w-full text-sm text-foreground outline-none bg-transparent flex-1"
+              />
+              <span className="text-xs text-muted-foreground">kg</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Body type */}
+        <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3">
+          <label className="text-xs text-muted-foreground mb-1 block">体型</label>
+          <div className="flex flex-wrap gap-2">
+            {BODY_TYPES.map((t) => (
+              <button
+                key={t}
+                onClick={() => setBodyType(t)}
+                className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+                  bodyType === t
+                    ? "bg-primary text-white"
+                    : "bg-neutral-100 text-muted-foreground hover:bg-neutral-200"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Measurements */}
+        <div className="space-y-3">
+          {[
+            { key: "shoulder" as const, label: "肩宽", placeholder: "38", val: shoulder, set: setShoulder },
+            { key: "bust" as const, label: "胸围", placeholder: "86", val: bust, set: setBust },
+            { key: "waist" as const, label: "腰围", placeholder: "68", val: waist, set: setWaist },
+            { key: "hip" as const, label: "臀围", placeholder: "92", val: hip, set: setHip },
+          ].map(({ key, label, placeholder, val, set }) => (
+            <div key={key} className="bg-white rounded-xl px-4 py-3 shadow-sm">
+              <div className="flex items-center">
+                <div className="flex-1">
+                  <label className="text-xs text-muted-foreground mb-1 block">{label} <span className="text-[10px] text-muted-foreground font-normal">(选填)</span></label>
+                  <input
+                    type="number"
+                    value={val || ""}
+                    onChange={(e) => set(Number(e.target.value) || undefined)}
+                    placeholder={placeholder}
+                    className="w-full text-sm text-foreground outline-none bg-transparent"
+                  />
+                </div>
+                <span className="text-xs text-muted-foreground">cm</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Exit confirmation dialog */}
       <Dialog open={showExitDialog} onOpenChange={setShowExitDialog}>
         <DialogContent className="rounded-2xl max-w-xs">
           <DialogHeader>
             <DialogTitle className="text-center text-base">是否放弃修改？</DialogTitle>
             <DialogDescription className="text-center text-xs text-muted-foreground">
-              你的昵称或个性签名尚未保存
+              你的昵称、签名或身材信息尚未保存
             </DialogDescription>
           </DialogHeader>
           <div className="flex gap-3 pt-2">
@@ -209,6 +354,14 @@ export default function EditProfilePage() {
                 setShowExitDialog(false);
                 setName(originalName.current);
                 setBio(originalBio.current);
+                setGender(originalGender.current);
+                setHeight(originalHeight.current);
+                setWeight(originalWeight.current);
+                setBodyType(originalBodyType.current);
+                setShoulder(originalShoulder.current);
+                setBust(originalBust.current);
+                setWaist(originalWaist.current);
+                setHip(originalHip.current);
                 pendingNav.current?.();
               }}
               className="flex-1 py-2.5 rounded-xl border border-[#E0E0E0] text-sm text-muted-foreground hover:bg-neutral-50 transition-colors"
