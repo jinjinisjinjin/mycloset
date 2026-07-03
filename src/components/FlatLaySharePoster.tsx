@@ -89,6 +89,14 @@ export default function FlatLaySharePoster({
         const dataUrl = await toPng(posterRef.current, {
           backgroundColor: "#ffffff",
           pixelRatio: 2,
+          skipFonts: true,
+          filter: (node: Node) => {
+            const el3 = node as HTMLElement;
+            const skipHosts = ["translate", ".gstatic.com", "google"];
+            if (el3.tagName === "LINK" && (el3 as HTMLLinkElement).href && skipHosts.some(h => (el3 as HTMLLinkElement).href.includes(h))) return false;
+            if (el3.tagName === "IMG" && (el3 as HTMLImageElement).src && skipHosts.some(h => (el3 as HTMLImageElement).src.includes(h))) return false;
+            return true;
+          },
         });
         setImageUrl(dataUrl);
       } finally {

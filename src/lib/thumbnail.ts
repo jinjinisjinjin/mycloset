@@ -219,6 +219,14 @@ export async function generateOutfitThumbnail(
     const pngDataUrl = await toPng(el, {
       backgroundColor: "#ffffff",
       pixelRatio: 2,
+      skipFonts: true,
+      filter: (node: Node) => {
+        const el2 = node as HTMLElement;
+        const skipHosts = ["translate", ".gstatic.com", "google"];
+        if (el2.tagName === "LINK" && (el2 as HTMLLinkElement).href && skipHosts.some(h => (el2 as HTMLLinkElement).href.includes(h))) return false;
+        if (el2.tagName === "IMG" && (el2 as HTMLImageElement).src && skipHosts.some(h => (el2 as HTMLImageElement).src.includes(h))) return false;
+        return true;
+      },
     });
     if (!pngDataUrl) return "";
 
