@@ -95,7 +95,8 @@ export default function ThumbnailCell({
         </div>
       )}
 
-      {/* 图片（始终存在，hidden 控制 */}\n      <img
+      {/* 图片（始终存在，hidden 控制 */}
+      <img
         ref={imgRef}
         alt={alt}
         className={className}
