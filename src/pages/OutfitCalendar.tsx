@@ -125,7 +125,11 @@ export default function OutfitCalendar() {
     if (!src) return null;
     return (
       <div className={`w-full h-full rounded-2xl overflow-hidden ${THUMB_GRADIENT} flex items-center justify-center p-3`}>
-        <img src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
+        {src.startsWith("data:") ? (
+          <img src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
+        ) : (
+          <CachedImage src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
+        )}
       </div>
     );
   };
@@ -200,14 +204,19 @@ export default function OutfitCalendar() {
                 {outfit && outfit.items.length > 0 ? (
                   <div className="w-10 h-10 mt-0.5 rounded-xl overflow-hidden bg-background flex items-center justify-center">
                     {outfit.thumbnail ? (
-                      <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover"
-                        onError={(e) => {
-                          console.warn("[CalendarThumb] 加载失败, date:", ds, "url:", (outfit.thumbnail||"").slice(0,80));
-                          // 替换为占位文字
-                          const p = e.currentTarget.parentElement;
-                          if (p) { p.innerHTML = '<span class="text-[9px] text-amber-500">失效</span>'; }
-                        }}
-                      />
+                      <>
+                        {outfit.thumbnail.startsWith("data:") ? (
+                          <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <CachedImage
+                            src={outfit.thumbnail}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            onLoad={() => console.log("[日历] 缩略图加载成功 " + ds)}
+                            onError={() => console.warn("[日历] 缩略图加载失败 date:", ds, "url:", (outfit.thumbnail || "").slice(0, 80))}
+                          />
+                        )}
+                      </>
                     ) : (
                       <span className="text-[9px] text-neutral-400">服饰</span>
                     )}
@@ -240,7 +249,11 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {coverOutfit?.thumbnail ? (
-                    <img src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    coverOutfit.thumbnail.startsWith("data:") ? (
+                      <img src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    ) : (
+                      <CachedImage src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    )
                   ) : coverOutfit?.items?.length ? (
                     <div className={`grid gap-px ${coverOutfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} w-full h-full`}>
                       {coverOutfit.items.map((item, i) => (
@@ -310,7 +323,11 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {fav.thumbnail ? (
-                    <img src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    fav.thumbnail.startsWith("data:") ? (
+                      <img src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    ) : (
+                      <CachedImage src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                    )
                   ) : (
                     <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
                       <Heart size={24} strokeWidth={1.5} />
@@ -352,7 +369,11 @@ export default function OutfitCalendar() {
         <div className="fixed inset-0 z-[200] bg-white/95 flex items-center justify-center p-4" onClick={() => setSelectedRecord(null)}>
           <div className="flex flex-col items-center max-w-[90vw]" onClick={e => e.stopPropagation()}>
             <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT} w-full`}>
-              <img src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
+              {selectedRecord.thumbnail.startsWith("data:") ? (
+                <img src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
+              ) : (
+                <CachedImage src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
+              )}
             </div>
             {(selectedRecord.scene || selectedRecord.season) && (
               <div className="flex items-center gap-2 mt-3">
@@ -473,7 +494,11 @@ export default function OutfitCalendar() {
       {fullscreenImage && (
         <div className="fixed inset-0 z-[200] bg-white/95 flex items-center justify-center p-4" onClick={() => setFullscreenImage(null)}>
           <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT}`}>
-            <img src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
+            {fullscreenImage.startsWith("data:") ? (
+              <img src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
+            ) : (
+              <CachedImage src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
+            )}
           </div>
         </div>
       )}
