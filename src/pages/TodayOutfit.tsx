@@ -435,147 +435,33 @@ export default function TodayOutfit() {
         >
           <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
         </button>
-        <span className="text-xs text-neutral-400">{todayLabel}</span>
       </div>
-      {/* Dressing advice */}
-      {weatherAdvice && !weatherLoading && (
-        <div className="shrink-0 px-4 pb-1">
-          <p className="text-[11px] text-neutral-500 leading-relaxed">{weatherAdvice}</p>
+      {/* Row: dressing advice (left) + 品字形 widget (right) */}
+      <div className="shrink-0 flex items-start px-4 pb-1 pr-4 gap-3">
+        {/* Dressing advice */}
+        <div className="flex-1 min-w-0">
+          {weatherAdvice && !weatherLoading && (
+            <p className="text-[11px] text-neutral-500 leading-relaxed">{weatherAdvice}</p>
+          )}
         </div>
-      )}
-
-      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
-        <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
-
-        {/* Action buttons — right side, centered in gap */}
-        {(() => { const iconS = isWardrobeOpen ? 17 : 20; return (
-        <div
-          className="absolute right-[12px] z-10 flex flex-col gap-3"
-          style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
-        >
-          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HangerIcon size={iconS} />
-          </button>
-          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HistoryIcon size={iconS} />
-          </button>
-          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <Sparkles size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
-            <Undo2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
-            <Redo2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
-            <Heart size={iconS} fill={isFavorited ? "currentColor" : "none"} />
-          </button>
-          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
-            <Trash2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <CheckSquare size={iconS} />
-          </button>
-          <button onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <Share2 size={iconS} />
-          </button>
-        </div>
-        ); })() }
-
-        {/* Recommend card */}
-        {showRecommend && (
-          <div ref={recommendRef} className="absolute right-14 top-1/2 -translate-y-1/2 z-10 animate-fade-in">
-            <div className="bg-white rounded-xl shadow-xl border border-neutral-100 p-3 w-48">
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-sm">{weather.icon}</span>
-                <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
-              </div>
-              {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
-              <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
-                {isRecommending ? (
-                  <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>
-                ) : recommendedItems.length === 0 ? (
-                  <div className="text-center py-4">
-                    <p className="text-[10px] text-neutral-300 mb-1">暂无匹配单品</p>
-                    <p className="text-[9px] text-neutral-300">请先在衣橱添加衣物</p>
-                  </div>
-                ) : (
-                  recommendedItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-1.5 rounded-lg bg-neutral-50 p-1.5">
-                      <div className="w-8 h-8 rounded-md bg-neutral-100 overflow-hidden shrink-0">
-                        {item.imageUrl ? <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[9px] text-neutral-400">{item.name || item.category}</div>}
-                      </div>
-                      <div className="flex-1 min-w-0"><span className="text-[10px] truncate block">{item.name || item.category}</span></div>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="flex gap-1.5">
-                <button onClick={() => setRecommendSeed(Date.now())} disabled={isRecommending} className="flex-1 rounded-lg bg-neutral-100 py-1.5 flex items-center justify-center text-neutral-500 disabled:opacity-50">
-                  <RefreshCw size={14} className={isRecommending ? "animate-spin" : ""} />
-                </button>
-                <button onClick={handleApplyRecommend} disabled={isRecommending || recommendedItems.length === 0} className="flex-1 rounded-lg bg-neutral-900 py-1.5 flex items-center justify-center text-white disabled:opacity-50 text-xs font-medium">
-                  应用
-                </button>
-              </div>
+        {/* ── 品字形：日期 + 场景/风格 （右上角） ── */}
+        <div className="shrink-0">
+          <div className="rounded-xl border border-[#E8E2D8] overflow-hidden">
+            {/* 顶部通栏：日期 */}
+            <div className="px-3 py-1.5 text-center border-b border-[#E8E2D8]">
+              <span className="text-xs text-neutral-500">{todayLabel}</span>
             </div>
-          </div>
-        )}
-
-        {/* History panel */}
-        {activePanel === "history" && outfitHistory.length > 0 && (
-          <div ref={historyRef} className="absolute right-14 left-3 top-1/2 -translate-y-1/2 z-10 animate-fade-in bg-white rounded-xl shadow-xl border border-neutral-100 p-3 max-h-[60vh] overflow-y-auto">
-            <h3 className="text-xs font-semibold mb-2">穿搭记录</h3>
-            <div className="grid grid-cols-3 gap-1.5">
-              {outfitHistory.slice(0, 6).map(rec => {
-                return (
-                  <button key={rec.date} onClick={() => handleHistoryReuse(rec)} className="rounded-lg bg-neutral-50 p-1.5 hover:bg-neutral-100 text-left">
-                    <div className="aspect-square rounded-md bg-neutral-100 overflow-hidden mb-1 flex items-center justify-center">
-                      {rec.thumbnail ? (
-                        <CachedImage src={rec.thumbnail} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className={`w-full h-full grid gap-px ${rec.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                          {rec.items.map((item, i) => (
-                            <div key={i} className="bg-neutral-200/50 flex items-center justify-center overflow-hidden">
-                              {item.imageUrl ? (
-                                <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <span className="text-[8px] text-neutral-400">{item.category}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-[9px] truncate">{rec.date.slice(5)}</p>
-                    {rec.weather && <p className="text-[8px] text-neutral-400">{rec.weather.icon}{rec.weather.temp}°</p>}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── 品字形：日期 + 场景/风格 ── */}
-      <div className="shrink-0 px-2 mt-1" style={{ maxWidth: 'calc(100% - 66px)', alignSelf: 'flex-end' }}>
-        <div className="rounded-xl border border-[#E8E2D8] overflow-hidden">
-          {/* 顶部通栏：日期 */}
-          <div className="px-3 py-1.5 text-center border-b border-[#E8E2D8]">
-            <span className="text-xs text-neutral-500">{todayLabel}</span>
-          </div>
-          {/* 下层：左右两个等大格子 */}
-          <div className="flex divide-x divide-[#E8E2D8]">
-            {/* 左格：出行场景 */}
-            <div className="flex-1 py-1.5 flex items-center justify-center">
-              <DropdownMenu
-                value={scene}
-                onChange={(v) => setScene(v)}
-                placeholder="出行场景"
-                direction="auto"
-                triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
-                items={allScenes.map(s => ({ value: s, label: s }))}
+            {/* 下层：左右两个等大格子 */}
+            <div className="flex divide-x divide-[#E8E2D8]">
+              {/* 左格：出行场景 */}
+              <div className="flex-1 py-1.5 flex items-center justify-center">
+                <DropdownMenu
+                  value={scene}
+                  onChange={(v) => setScene(v)}
+                  placeholder="出行场景"
+                  direction="auto"
+                  triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
+                  items={allScenes.map(s => ({ value: s, label: s }))}
                 customActions={[
                   { value: "__custom__", label: "+ 自定义场景", onClick: () => {
                     const s2 = prompt("输入自定义场景（1-4个汉字）");
@@ -753,3 +639,118 @@ export default function TodayOutfit() {
     </div>
   );
 }
+            <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
+        <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
+
+        {/* Action buttons — right side, centered in gap */}
+        {(() => { const iconS = isWardrobeOpen ? 17 : 20; return (
+        <div
+          className="absolute right-[12px] z-10 flex flex-col gap-3"
+          style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
+        >
+          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HangerIcon size={iconS} />
+          </button>
+          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HistoryIcon size={iconS} />
+          </button>
+          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <Sparkles size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
+            <Undo2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
+            <Redo2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
+            <Heart size={iconS} fill={isFavorited ? "currentColor" : "none"} />
+          </button>
+          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
+            <Trash2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <CheckSquare size={iconS} />
+          </button>
+          <button onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <Share2 size={iconS} />
+          </button>
+        </div>
+        ); })() }
+
+        {/* Recommend card */}
+        {showRecommend && (
+          <div ref={recommendRef} className="absolute right-14 top-1/2 -translate-y-1/2 z-10 animate-fade-in">
+            <div className="bg-white rounded-xl shadow-xl border border-neutral-100 p-3 w-48">
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="text-sm">{weather.icon}</span>
+                <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
+              </div>
+              {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
+              <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
+                {isRecommending ? (
+                  <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>
+                ) : recommendedItems.length === 0 ? (
+                  <div className="text-center py-4">
+                    <p className="text-[10px] text-neutral-300 mb-1">暂无匹配单品</p>
+                    <p className="text-[9px] text-neutral-300">请先在衣橱添加衣物</p>
+                  </div>
+                ) : (
+                  recommendedItems.map(item => (
+                    <div key={item.id} className="flex items-center gap-1.5 rounded-lg bg-neutral-50 p-1.5">
+                      <div className="w-8 h-8 rounded-md bg-neutral-100 overflow-hidden shrink-0">
+                        {item.imageUrl ? <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[9px] text-neutral-400">{item.name || item.category}</div>}
+                      </div>
+                      <div className="flex-1 min-w-0"><span className="text-[10px] truncate block">{item.name || item.category}</span></div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <button onClick={() => setRecommendSeed(Date.now())} disabled={isRecommending} className="flex-1 rounded-lg bg-neutral-100 py-1.5 flex items-center justify-center text-neutral-500 disabled:opacity-50">
+                  <RefreshCw size={14} className={isRecommending ? "animate-spin" : ""} />
+                </button>
+                <button onClick={handleApplyRecommend} disabled={isRecommending || recommendedItems.length === 0} className="flex-1 rounded-lg bg-neutral-900 py-1.5 flex items-center justify-center text-white disabled:opacity-50 text-xs font-medium">
+                  应用
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* History panel */}
+        {activePanel === "history" && outfitHistory.length > 0 && (
+          <div ref={historyRef} className="absolute right-14 left-3 top-1/2 -translate-y-1/2 z-10 animate-fade-in bg-white rounded-xl shadow-xl border border-neutral-100 p-3 max-h-[60vh] overflow-y-auto">
+            <h3 className="text-xs font-semibold mb-2">穿搭记录</h3>
+            <div className="grid grid-cols-3 gap-1.5">
+              {outfitHistory.slice(0, 6).map(rec => {
+                return (
+                  <button key={rec.date} onClick={() => handleHistoryReuse(rec)} className="rounded-lg bg-neutral-50 p-1.5 hover:bg-neutral-100 text-left">
+                    <div className="aspect-square rounded-md bg-neutral-100 overflow-hidden mb-1 flex items-center justify-center">
+                      {rec.thumbnail ? (
+                        <CachedImage src={rec.thumbnail} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className={`w-full h-full grid gap-px ${rec.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                          {rec.items.map((item, i) => (
+                            <div key={i} className="bg-neutral-200/50 flex items-center justify-center overflow-hidden">
+                              {item.imageUrl ? (
+                                <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-[8px] text-neutral-400">{item.category}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[9px] truncate">{rec.date.slice(5)}</p>
+                    {rec.weather && <p className="text-[8px] text-neutral-400">{rec.weather.icon}{rec.weather.temp}°</p>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      
