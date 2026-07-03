@@ -30,6 +30,7 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
   const [color, setColor] = useState(item.color || "");
   const [scene, setScene] = useState<string[]>(item.scene ? item.scene.split("、") : []);
   const [purchaseDate, setPurchaseDate] = useState(item.purchaseDate || "");
+  const [isSaving, setIsSaving] = useState(false);
 
   // 自定义输入
   const [customCatInput, setCustomCatInput] = useState("");
@@ -52,7 +53,9 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
     setArr(arr.includes(val) ? arr.filter(v => v !== val) : [...arr, val]);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
     const updated: ClothingItem = {
       ...item,
       name: name || undefined,
@@ -71,6 +74,7 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
     };
     syncUpdate(updated).catch(() => {});
     onSave(updated);
+    setIsSaving(false);
   };
 
   return (
@@ -320,9 +324,10 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
 
           <button
             onClick={handleSave}
-            className="w-full rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-foreground"
+            disabled={isSaving}
+            className="w-full rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
-            保存修改
+            {isSaving ? "保存中..." : "保存修改"}
           </button>
         </div>
       </div>

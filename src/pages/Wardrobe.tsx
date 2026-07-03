@@ -59,6 +59,7 @@ export default function Wardrobe() {
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [uploadedPreviews, setUploadedPreviews] = useState<string[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isUploading, setIsUploading] = useState(false); // 防重复点击
   const [processingIndex, setProcessingIndex] = useState(-1);
   const [processingResults, setProcessingResults] = useState<Array<{ url: string; transparentUrl?: string }>>([]);
   const [newRendered3dUrl, setNewRendered3dUrl] = useState("");
@@ -557,11 +558,14 @@ export default function Wardrobe() {
 
   /** 批量模式：分类确认 → 下一张或批量保存 */
   const handleBatchClassifyNext = async () => {
+    if (isUploading) return;
     if (!newCategory) {
       toast({ title: "请先选择衣物品类" });
       return;
     }
     if (!newImage) { toast({ title: "请先上传图片" }); return; }
+    setIsUploading(true);
+    try {
     const itemId = generateItemId();
     let imageUrl = newImage;
     let transparentUrl = currentBatchTransparentRef.current;
@@ -599,6 +603,7 @@ export default function Wardrobe() {
       setCropRect({ x: 50, y: 50, w: 600, h: 600 });
       setBatchClassifyMode(false);
       setCropping(true);
+      setIsUploading(false);
     } else {
       // 全部完成 → 批量保存
       const allItems = [...batchAccumulatorRef.current];
@@ -612,7 +617,13 @@ export default function Wardrobe() {
       batchAccumulatorRef.current = [];
       setBatchClassifyMode(false);
       setProcessingResults([]);
+      setIsUploading(false);
       resetForm();
+    }
+    } catch (e: any) {
+      console.error("[BatchClassify] 错误:", e);
+      toast({ title: "上传失败，请点击重试", variant: "destructive" });
+      setIsUploading(false);
     }
   };
 
@@ -666,6 +677,7 @@ export default function Wardrobe() {
   };
 
   const handleAdd = async () => {
+    if (isUploading) return;
     if (!newCategory) {
       toast({ title: "请先选择衣物品类" });
       return;
@@ -674,6 +686,7 @@ export default function Wardrobe() {
       toast({ title: "请先上传并处理衣物照片" });
       return;
     }
+    setIsUploading(true);
     const itemId = generateItemId();
     const transparentSrc = undefined; // single-add mode
 
@@ -720,6 +733,7 @@ export default function Wardrobe() {
       syncInsert(item).catch(() => {});
       cacheUploadPreview(itemId, imageUrl).catch(() => {});
       toast({ title: "✅ 已添加到衣橱" });
+      setIsUploading(false);
       resetForm();
     } catch (err: any) {
       console.error("Save error:", err);
@@ -728,6 +742,7 @@ export default function Wardrobe() {
         description: "存储空间不足，请删除部分衣物后重试",
         variant: "destructive",
       });
+      setIsUploading(false);
     }
   };
 
@@ -1200,16 +1215,18 @@ export default function Wardrobe() {
             {batchClassifyMode ? (
               <button
                 onClick={handleBatchClassifyNext}
-                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground"
+                disabled={isUploading}
+                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
               >
-                确认，下一张
+                {isUploading ? "上传中..." : "确认，下一张"}
               </button>
             ) : (
               <button
                 onClick={handleAdd}
-                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground"
+                disabled={isUploading}
+                className="shrink-0 rounded-lg bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
               >
-                添加到衣橱
+                {isUploading ? "上传中..." : "添加到衣橱"}
               </button>
             )}
           </div>
