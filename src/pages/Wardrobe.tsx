@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { processClothingImage } from "@/lib/processClothing";
-import { Plus, Trash2, Eye, EyeOff, Link, Search, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
+import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate } from "@/lib/sync";
 import { removeCachedImagesByPrefix } from "@/lib/imageCache";
@@ -30,7 +30,6 @@ export default function Wardrobe() {
   const [items, setItems] = useState<ClothingItem[]>(loadWardrobe());
   const [activeCategory, setActiveCategory] = useState("全部");
   const [showAdd, setShowAdd] = useState(false);
-  const [addMode, setAddMode] = useState<"image" | "link">("image");
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<ClothingItem | null>(null);
@@ -45,7 +44,6 @@ export default function Wardrobe() {
   const [newPrice, setNewPrice] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [newImage, setNewImage] = useState("");
-  const [newLink, setNewLink] = useState("");
   const [newSize, setNewSize] = useState<string[]>([]);
   const [newMaterial, setNewMaterial] = useState<string[]>([]);
   const [newSeason, setNewSeason] = useState<string[]>([]);
@@ -538,7 +536,7 @@ export default function Wardrobe() {
     const item: ClothingItem = {
       id: itemId, category: newCategory, tags: newTags,
       imageUrl, transparentUrl, price: Number(newPrice) || 0,
-      notes: newNotes || undefined, purchaseLink: newLink || undefined,
+      notes: newNotes || undefined,
       size: newSize.length > 0 ? newSize.join("、") : undefined,
       material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
       season: newSeason.length > 0 ? newSeason.join("、") : undefined,
@@ -620,7 +618,7 @@ export default function Wardrobe() {
   };
 
   const resetFormExceptImage = () => {
-    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewLink(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]);
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]);
   };
 
   const handleAdd = async () => {
@@ -628,7 +626,7 @@ export default function Wardrobe() {
       toast({ title: "请先选择衣物品类" });
       return;
     }
-    if (!newImage && addMode === "image") {
+    if (!newImage) {
       toast({ title: "请先上传并处理衣物照片" });
       return;
     }
@@ -658,7 +656,6 @@ export default function Wardrobe() {
       imageUrl,
       transparentUrl,
       rendered3dUrl: newRendered3dUrl || undefined,
-      purchaseLink: newLink || undefined,
       price: Number(newPrice) || 0,
       notes: newNotes || undefined,
       tempRange: [10, 28],
@@ -778,24 +775,15 @@ export default function Wardrobe() {
           {/* ── Row 1: 左列双胶囊 | 中间购入时间胶囊 | 右列价格 ── */}
           <div className="flex gap-2 mb-2 items-stretch">
             {/* 左列：上下堆叠两个等高胶囊 */}
-            {!batchClassifyMode && (<>
-            <div className="flex-1 flex flex-col gap-1.5">
+            {!batchClassifyMode && (
+            <div className="flex-1 flex flex-col">
               <button
-                onClick={() => { setAddMode("image"); setTimeout(() => fileRef.current?.click(), 50); }}
-                className={`flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium ${
-                  addMode === "image" ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
-                }`}>
+                onClick={() => { setTimeout(() => fileRef.current?.click(), 50); }}
+                className="flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium bg-muted text-foreground/70">
                 📷 图片上传
               </button>
-              <button
-                onClick={() => setAddMode("link")}
-                className={`flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium ${
-                  addMode === "link" ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
-                }`}>
-                🔗 购物链接
-              </button>
             </div>
-            </>)}
+            )}
             {/* 中间：购入时间胶囊 */}
             <div className="flex-1 flex flex-col rounded-xl bg-secondary/40 overflow-hidden">
               <div className="flex items-center justify-center px-2 pt-1.5 pb-1">
@@ -820,7 +808,7 @@ export default function Wardrobe() {
           {!batchClassifyMode && (<input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleMultiImageUpload} />)}
 
           {/* Image previews strip */}
-          {addMode === "image" && uploadedPreviews.length > 0 && (
+          {uploadedPreviews.length > 0 && (
             <div className="flex gap-1 flex-wrap mb-2">
               {uploadedPreviews.map((src, idx) => (
                 <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-border">
@@ -834,7 +822,7 @@ export default function Wardrobe() {
           )}
 
           {/* Process button (image mode, previews exist, not yet processed) */}
-          {!batchClassifyMode && addMode === "image" && uploadedPreviews.length > 0 && !newImage && (
+          {!batchClassifyMode && uploadedPreviews.length > 0 && !newImage && (
             <div className="mb-2">
               <button
                 onClick={processImage}
@@ -955,7 +943,7 @@ export default function Wardrobe() {
             </div>
           )}
 
-          {addMode === "image" && newImage && (
+          {newImage && (
             <div className="relative mb-2 rounded-lg overflow-hidden border-2 border-primary/30 bg-white" style={{ maxHeight: "30vh" }}>
               <img src={newImage} alt="处理结果" className="w-full object-contain bg-white p-1" style={{ maxHeight: "24vh" }} />
               <div className="absolute top-1 left-1 rounded-full bg-primary/80 px-1.5 py-0.5 text-[10px] text-primary-foreground font-medium">✅ 已处理</div>
@@ -1131,24 +1119,16 @@ export default function Wardrobe() {
             </div>
           </div>
 
-          {/* Shopping link input (link mode only) */}
-          {addMode === "link" && (
-            <div className="flex items-center gap-1.5 mb-2">
-              <Link size={14} className="text-muted-foreground shrink-0" />
-              <input
-                placeholder="粘贴购物链接"
-                className="flex-1 rounded-lg bg-secondary/60 px-2 py-1.5 text-xs outline-none"
-                value={newLink}
-                onChange={e => setNewLink(e.target.value)}
-              />
-              <button
-                onClick={() => toast({ title: "识别中...", description: "正在解析商品信息" })}
-                className="shrink-0 w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-primary hover:bg-primary/20 transition-colors"
-              >
-                <Search size={14} />
-              </button>
-            </div>
-          )}
+          {/* Paste from clipboard */}
+          <div className="flex items-center gap-1.5 mb-2">
+            <button
+              onClick={handlePasteImage}
+              className="w-full rounded-xl bg-secondary/40 px-2.5 py-2 text-xs font-medium text-muted-foreground hover:bg-secondary/60 transition-colors flex items-center justify-center gap-1.5"
+            >
+              📋 粘贴图片
+              <span className="text-[10px] text-muted-foreground/40">Ctrl+V</span>
+            </button>
+          </div>
 
           {/* ── Row 3: notes (left) + submit button (right) ── */}
           <div className="flex items-center gap-1.5">
