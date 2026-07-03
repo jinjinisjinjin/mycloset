@@ -3,7 +3,7 @@ import WardrobeIcon from "@/components/icons/WardrobeIcon";
 import { useLocation, useNavigate } from "react-router-dom";
 
 const tabs = [
-  { path: "/wardrobe", label: "数字衣橱", icon: WardrobeIcon },
+  { path: "/wardrobe", label: "数字衣橱", icon: WardrobeIcon, size: 26 },
   { path: "/today", label: "今日穿搭", icon: Shirt },
   { path: "/calendar", label: "穿搭日历", icon: CalendarDays },
   { path: "/profile", label: "个人中心", icon: User },
@@ -30,7 +30,7 @@ export default function BottomNav() {
                 active ? "tab-active" : "tab-inactive"
               }`}
             >
-              <Icon size={22} strokeWidth={active ? 2.5 : 1.8} />
+              <Icon size={tab.size || 22} strokeWidth={active ? 2.5 : 1.8} />
               <span className="text-[11px] font-medium">{tab.label}</span>
             </button>
           );
