@@ -30,7 +30,7 @@ export default function BottomNav() {
                 active ? "tab-active" : "tab-inactive"
               }`}
             >
-              <Icon size={tab.size || 22} strokeWidth={active ? 2.5 : 1.8} />
+              <Icon size={(tab.size || 22) + 2} strokeWidth={active ? 2.5 : 1.8} />
             </button>
           );
         })}
