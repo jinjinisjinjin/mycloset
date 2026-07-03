@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 
 interface DropdownMenuProps {
   items: { value: string; label: string }[];
@@ -14,11 +15,12 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [renderUp, setRenderUp] = useState(direction === "up");
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const close = useCallback(() => {
-    if (closeTimer.current) return; // 防重入
+    if (closeTimer.current) return;
     setLeaving(true);
     closeTimer.current = setTimeout(() => {
       setOpen(false);
@@ -28,20 +30,28 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
   }, []);
 
   const openMenu = useCallback(() => {
-    if (direction === "auto") {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (rect) {
-        const midScreen = window.innerHeight * 0.45;
-        setRenderUp(rect.top > midScreen);
-      }
-    }
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    const up = rect.top > window.innerHeight * 0.45;
+    setRenderUp(up);
+
+    setMenuStyle({
+      position: "fixed",
+      left: `${rect.left}px`,
+      minWidth: `${Math.max(rect.width, 120)}px`,
+      ...(up
+        ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+        : { top: `${rect.bottom + 4}px` }),
+    });
+
     if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
     setOpen(true);
     setLeaving(false);
-  }, [direction]);
+  }, [direction, renderUp]);
 
   const toggle = useCallback(() => {
-    if (leaving) return; // 动效关闭中忽略点击
+    if (leaving) return;
     if (open) { close(); return; }
     openMenu();
   }, [open, leaving, close, openMenu]);
@@ -60,6 +70,53 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
   const currentLabel = items.find(i => i.value === value)?.label || placeholder;
   const isPlaceholder = !value;
 
+  const dropdown = open && createPortal(
+    <div
+      className={`z-[9999] rounded-[10px] bg-white border border-[#E0E0E0] py-1 ${
+        leaving ? "animate-dropdown-out" : "animate-dropdown-in"
+      }`}
+      style={{
+        ...menuStyle,
+        boxShadow: "0px 4px 12px rgba(0,0,0,0.06)",
+        maxHeight: "260px",
+        overflowY: "auto",
+      }}
+      onAnimationEnd={() => {
+        if (leaving && closeTimer.current === null) {
+          setOpen(false);
+          setLeaving(false);
+        }
+      }}
+    >
+      {items.map(item => {
+        const selected = value === item.value;
+        return (
+          <button
+            key={item.value}
+            onClick={() => { onChange(item.value); close(); }}
+            className={`w-full h-[42px] px-4 text-[14px] text-left whitespace-nowrap transition-colors ${
+              selected
+                ? "bg-[#F5F0EB] text-[#1A1A1A] font-semibold"
+                : "bg-white text-[#333333] hover:bg-[#F9F9F9]"
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+      {customActions?.map(a => (
+        <button
+          key={a.value}
+          onClick={() => { a.onClick(); close(); }}
+          className="w-full h-[42px] px-4 text-[14px] text-left whitespace-nowrap bg-white text-[#999999] hover:bg-[#F9F9F9] transition-colors"
+        >
+          {a.label}
+        </button>
+      ))}
+    </div>,
+    document.body
+  );
+
   return (
     <div ref={containerRef} className="relative inline-flex flex-shrink-0">
       {/* Trigger button */}
@@ -69,51 +126,7 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
       >
         {currentLabel}
       </button>
-
-      {/* Dropdown — 左对齐按钮，避免 transform 动画覆盖 translateX */}
-      {open && (
-        <div
-          className={`absolute left-0 z-[200] min-w-full rounded-[10px] bg-white border border-[#E0E0E0] py-1 ${
-            renderUp
-              ? "bottom-[calc(100%+4px)]"
-              : "top-[calc(100%+4px)]"
-          } ${leaving ? "animate-dropdown-out" : "animate-dropdown-in"}`}
-          style={{ boxShadow: "0px 4px 12px rgba(0,0,0,0.06)", maxHeight: "260px", overflowY: "auto" }}
-          onAnimationEnd={() => {
-            // 关闭动画完成后确保状态正确
-            if (leaving && closeTimer.current === null) {
-              setOpen(false);
-              setLeaving(false);
-            }
-          }}
-        >
-          {items.map(item => {
-            const selected = value === item.value;
-            return (
-              <button
-                key={item.value}
-                onClick={() => { onChange(item.value); close(); }}
-                className={`w-full h-[42px] px-4 text-[14px] text-left whitespace-nowrap transition-colors ${
-                  selected
-                    ? "bg-[#F5F0EB] text-[#1A1A1A] font-semibold"
-                    : "bg-white text-[#333333] hover:bg-[#F9F9F9]"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-          {customActions?.map(a => (
-            <button
-              key={a.value}
-              onClick={() => { a.onClick(); close(); }}
-              className="w-full h-[42px] px-4 text-[14px] text-left whitespace-nowrap bg-white text-[#999999] hover:bg-[#F9F9F9] transition-colors"
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {dropdown}
     </div>
   );
 }

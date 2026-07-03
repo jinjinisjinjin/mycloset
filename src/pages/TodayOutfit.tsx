@@ -411,8 +411,15 @@ export default function TodayOutfit() {
   return (
     <div className="h-screen pb-16 flex flex-col bg-neutral-50/60 overflow-hidden">
       {/* ── Top: weather strip + 品字形 ── */}
-      <div className="shrink-0 px-4 pt-3 pb-1 flex items-center justify-between gap-2">
-        <div className="flex items-center min-w-0">
+      <div className="shrink-0 px-4 pt-3 pb-0.5 flex items-center justify-between gap-2">
+        <div className="flex items-center min-w-0 gap-1">
+          <button
+            onClick={() => { loadWeather(); setRetryKey(k => k + 1); }}
+            disabled={weatherLoading}
+            className="rounded-full p-1 hover:bg-neutral-200 transition-colors shrink-0 -ml-1"
+          >
+            <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
+          </button>
           {weatherLoading ? (
             <>
               <Loader2 size={16} className="animate-spin text-neutral-300" />
@@ -421,7 +428,7 @@ export default function TodayOutfit() {
           ) : (
             <button
               onClick={() => setShowForecast(v => !v)}
-              className="flex items-center gap-2 -ml-1 rounded-lg px-1 py-0.5 hover:bg-neutral-100 active:bg-neutral-200 transition-colors cursor-pointer shrink-0"
+              className="flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-neutral-100 active:bg-neutral-200 transition-colors cursor-pointer shrink-0"
             >
               <span className="text-base">{weather.icon}</span>
               <span className="text-sm font-semibold">{Math.round(weather.temp)}°C</span>
@@ -430,9 +437,9 @@ export default function TodayOutfit() {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="shrink-0">
           {/* 品字形：日期 + 场景/风格 */}
-          <div className="rounded-xl border border-[#E8E2D8] overflow-hidden">
+          <div className="rounded-xl border border-[#E8E2D8]">
             <div className="px-3 py-1 text-center border-b border-[#E8E2D8]">
               <span className="text-xs text-neutral-500">{todayLabel}</span>
             </div>
@@ -508,13 +515,6 @@ export default function TodayOutfit() {
               </div>
             </div>
           </div>
-          <button
-            onClick={() => { loadWeather(); setRetryKey(k => k + 1); }}
-            disabled={weatherLoading}
-            className="rounded-full p-1 hover:bg-neutral-200 transition-colors shrink-0"
-          >
-            <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
-          </button>
         </div>
       </div>
       {/* Dressing advice */}
