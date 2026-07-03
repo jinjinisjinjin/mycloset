@@ -37,12 +37,19 @@ export default function DropdownMenu({ items, value, onChange, placeholder, dire
     setRenderUp(up);
 
     const menuWidth = Math.max(rect.width, 120);
-    let left = rect.left;
-    // 右侧预留固定边距，不贴屏幕边缘
-    const rightMargin = 12;
+    // 弹窗向左偏移，不紧贴触发按钮
+    const leftOffset = -8;
+    let left = rect.left + leftOffset;
+    // 右侧预留固定安全边距 24px，永不贴屏
+    const rightMargin = 24;
     const leftMargin = 8;
+    // 右侧空间不足时向左挪，始终保留 24px 右边距
     if (left + menuWidth > window.innerWidth - rightMargin) {
-      left = Math.max(leftMargin, window.innerWidth - menuWidth - rightMargin);
+      left = window.innerWidth - menuWidth - rightMargin;
+    }
+    // 同时保证不超出左侧
+    if (left < leftMargin) {
+      left = leftMargin;
     }
 
     const style: React.CSSProperties = {
