@@ -128,9 +128,9 @@ export default function Wardrobe() {
           }
         }
       }
-      toast({ title: "剪贴板未识别到可用图片", description: "请复制衣物图片后重试" });
+      toast({ title: "剪贴板未识别到可用图片，请复制衣物图片后重试" });
     } catch {
-      toast({ title: "剪贴板未识别到可用图片", description: "请复制衣物图片后重试" });
+      toast({ title: "剪贴板未识别到可用图片，请复制衣物图片后重试" });
     }
   };
 
@@ -812,15 +812,20 @@ export default function Wardrobe() {
               </button>
             </div>
           )}
-          {/* ── Row 1: 左列双胶囊 | 中间购入时间胶囊 | 右列价格 ── */}
+          {/* ── Row 1: 左列双按钮 | 中间购入时间胶囊 | 右列价格 ── */}
           <div className="flex gap-2 mb-2 items-stretch">
-            {/* 左列：上下堆叠两个等高胶囊 */}
+            {/* 左列：上下堆叠两个等高按钮 */}
             {!batchClassifyMode && (
-            <div className="flex-1 flex flex-col">
+            <div className="flex-1 flex flex-col gap-1.5">
               <button
                 onClick={() => { setTimeout(() => fileRef.current?.click(), 50); }}
                 className="flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium bg-muted text-foreground/70">
                 📷 图片上传
+              </button>
+              <button
+                onClick={handlePasteImage}
+                className="flex-1 rounded-xl px-2.5 py-1.5 text-xs font-medium bg-secondary/40 text-muted-foreground hover:bg-secondary/60 transition-colors">
+                📋 粘贴图片
               </button>
             </div>
             )}
@@ -1157,17 +1162,6 @@ export default function Wardrobe() {
                 ))}
               </div>
             </div>
-          </div>
-
-          {/* Paste from clipboard */}
-          <div className="flex items-center gap-1.5 mb-2">
-            <button
-              onClick={handlePasteImage}
-              className="w-full rounded-xl bg-secondary/40 px-2.5 py-2 text-xs font-medium text-muted-foreground hover:bg-secondary/60 transition-colors flex items-center justify-center gap-1.5"
-            >
-              📋 粘贴图片
-              <span className="text-[10px] text-muted-foreground/40">Ctrl+V</span>
-            </button>
           </div>
 
           {/* ── Row 3: notes (left) + submit button (right) ── */}
