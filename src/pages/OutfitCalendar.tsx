@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare 
 import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
 import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
 import DropdownMenu from "@/components/DropdownMenu";
-import { generateOutfitThumbnail, generateQuickPreview } from "@/lib/thumbnail";
+import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import WardrobeStats from "@/components/WardrobeStats";
 import ThumbnailCell from "@/components/ThumbnailCell";
@@ -44,36 +44,22 @@ export default function OutfitCalendar() {
     const season = quickAddSeason || undefined;
     const date = quickAddDate;
 
-    // 1. 先快速预览 → 立即显示 + 存云端
-    const quickThumb = await generateQuickPreview(quickCanvasRef.current);
-    const previewRecord: OutfitRecord = {
-      date, items, scene, season, thumbnail: quickThumb || undefined,
+    // 生成缩略图（与收藏/今日穿搭完全相同的函数）
+    const thumb = await generateOutfitThumbnail(quickCanvasRef.current);
+    const record: OutfitRecord = {
+      date, items, scene, season, thumbnail: thumb || undefined,
     };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === date);
-    if (idx >= 0) o[idx] = previewRecord;
-    else o.push(previewRecord);
+    if (idx >= 0) o[idx] = record;
+    else o.push(record);
     setOutfits([...o]);
-    saveOutfitsCloud([...o]).then(() => {}).catch(() => {}); // 立即同步云端
+    saveOutfitsCloud([...o]).then(() => {}).catch(() => {});
     setQuickAddOpen(false);
     setQuickAddItems([]);
     setQuickAddSeason("");
     setQuickAddScene("");
     setQuickAddSaving(false);
-
-    // 2. 后台高清缩略图 → 静默更新
-    try {
-      const thumb = await generateOutfitThumbnail(quickCanvasRef.current);
-      const finalRecord: OutfitRecord = { ...previewRecord, thumbnail: thumb || quickThumb || undefined };
-      const o2 = loadOutfits();
-      const idx2 = o2.findIndex(x => x.date === date);
-      if (idx2 >= 0) o2[idx2] = finalRecord;
-      else o2.push(finalRecord);
-      if (thumb && thumb !== quickThumb) {
-        setOutfits([...o2]);
-        saveOutfitsCloud([...o2]).then(() => {}).catch(() => {});
-      }
-    } catch { /* 后台失败不影响，预览已存 */ }
   };
 
   // ── 云端加载穿搭 + 收藏 ──
@@ -225,7 +211,7 @@ export default function OutfitCalendar() {
                 <span>{day}</span>
                 {outfit && outfit.items.length > 0 ? (
                   <div className="w-10 h-10 mt-0.5 rounded-xl overflow-hidden bg-background flex items-center justify-center">
-                    <ThumbnailCell src={outfit.thumbnail} className="w-full h-full object-cover" />
+                    <ThumbnailCell src={outfit.thumbnail} className="w-full h-full object-cover" logLabel={"[日历格子]"} />
                   </div>
                 ) : outfit ? (
                   <span className="text-[9px] mt-0.5 text-neutral-400">服饰</span>
@@ -255,7 +241,7 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {coverOutfit?.thumbnail ? (
-                    <ThumbnailCell src={coverOutfit.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" />
+                    <ThumbnailCell src={coverOutfit.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" logLabel="[场景卡片]" />
                   ) : coverOutfit?.items?.length ? (
                     <div className={`grid gap-px ${coverOutfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} w-full h-full`}>
                       {coverOutfit.items.map((item, i) => (
@@ -325,7 +311,7 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {fav.thumbnail ? (
-                    <ThumbnailCell src={fav.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" />
+                    <ThumbnailCell src={fav.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" logLabel="[我的喜欢]" />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
                       <Heart size={24} strokeWidth={1.5} />

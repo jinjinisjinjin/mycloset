@@ -14,11 +14,13 @@ export default function ThumbnailCell({
   alt = "",
   className = "w-full h-full object-cover",
   fallbackText,
+  logLabel,
 }: {
   src?: string;
   alt?: string;
   className?: string;
   fallbackText?: string;
+  logLabel?: string;
 }) {
   const [phase, setPhase] = useState<"skeleton" | "image" | "fallback">("skeleton");
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -27,7 +29,7 @@ export default function ThumbnailCell({
 
   useEffect(() => {
     if (!src) {
-      console.warn("[ThumbnailCell] src 为空");
+      console.warn((logLabel || "[ThumbnailCell]") + " 缩略图 URL 为空！");
       setPhase("fallback");
       return;
     }
@@ -35,7 +37,7 @@ export default function ThumbnailCell({
     const lid = ++loadId.current;
     retryCount.current = 0;
     setPhase("skeleton");
-    console.log("[ThumbnailCell] 加载:", src.slice(0, 100));
+    console.log((logLabel || "[ThumbnailCell]") + " 加载:", src.slice(0, 100));
 
     const finalUrl = (src.startsWith("data:") || src.startsWith("blob:"))
       ? src

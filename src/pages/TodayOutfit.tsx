@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Heart, Trash2 } from "lucide-react";
-import { generateOutfitThumbnail, generateQuickPreview } from "@/lib/thumbnail";
+import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
 import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
@@ -385,29 +385,16 @@ export default function TodayOutfit() {
     const ds = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     const items = [...recommendedItems];
 
-    // 1. 快速预览先显示
+    // 1. 生成缩略图（与收藏/日历完全相同的函数）
     let thumbnail: string | undefined;
-    try { thumbnail = await generateQuickPreview() || undefined; } catch {}
+    try { thumbnail = await generateOutfitThumbnail() || undefined; } catch {}
     const r: OutfitRecord = { date: ds, items, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
     else o.push(r);
-    saveOutfits([...o]).then(() => {}).catch(() => saveLocalOutfits(o)); // 立即同步云端
+    saveOutfits([...o]).then(() => {}).catch(() => saveLocalOutfits(o));
     toast({ title: "保存成功", duration: 800 });
-
-    // 2. 后台高清缩略图
-    try {
-      const hdThumb = await generateOutfitThumbnail() || undefined;
-      if (hdThumb && hdThumb !== thumbnail) {
-        const r2: OutfitRecord = { ...r, thumbnail: hdThumb };
-        const o2 = loadOutfits();
-        const idx2 = o2.findIndex(x => x.date === ds);
-        if (idx2 >= 0) o2[idx2] = r2;
-        else o2.push(r2);
-        saveOutfits(o2).then(() => {}).catch(() => saveLocalOutfits(o2));
-      }
-    } catch { /* 预览已存，背景失败不影响 */ }
   };
 
   const handleHistoryReuse = useCallback((rec: { items: ClothingItem[]; date: string }) => {
