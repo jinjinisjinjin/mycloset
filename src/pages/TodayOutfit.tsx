@@ -4,7 +4,7 @@ import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Hea
 import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
-import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
+import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
 import { saveOutfits, getOutfits, saveFavorites as saveFavoritesCloud, getFavorites } from "@/lib/storage";
 import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLocalFavorites, loadFavorites } from "@/lib/store";
 import DropdownMenu from "@/components/DropdownMenu";
@@ -13,16 +13,16 @@ import DropdownMenu from "@/components/DropdownMenu";
 const getDraftKey = () => {
   try { const settings = JSON.parse(localStorage.getItem("sk_settings") || "{}"); return `sk_today_draft_${settings.activeProfileId || "default"}`; } catch { return "sk_today_draft_default"; }
 };
-const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;function saveDraft(items: ClothingItem[], season: string, scene: string, style: string) {
-  try { safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, style, ts: Date.now() })); } catch {}
+const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;function saveDraft(items: ClothingItem[], season: string, scene: string) {
+  try { safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, ts: Date.now() })); } catch {}
 }
-function loadDraft(): { items: ClothingItem[]; season: string; scene: string; style: string } | null {
+function loadDraft(): { items: ClothingItem[]; season: string; scene: string } | null {
   try {
     const raw = localStorage.getItem(getDraftKey());
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (Date.now() - d.ts > 86400000) { localStorage.removeItem(getDraftKey()); return null; }
-    return { items: d.items || [], season: d.season || "", scene: d.scene || "", style: d.style || "" };
+    return { items: d.items || [], season: d.season || "", scene: d.scene || "" };
   } catch { return null; }
 }
 import { useApp } from "@/contexts/AppContext";
@@ -81,9 +81,7 @@ export default function TodayOutfit() {
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [season, setSeason] = useState(() => loadDraft()?.season || "");
   const [scene, setScene] = useState(() => loadDraft()?.scene || "");
-  const [outfitStyle, setOutfitStyle] = useState(() => loadDraft()?.style || "");
   const [customScenes, setCustomScenes] = useState<string[]>(() => loadCustomScenes());
-  const [customStyles, setCustomStyles] = useState<string[]>(() => loadCustomStyles());
   const [undoStack, setUndoStack] = useState<ClothingItem[][]>([]);
   const [redoStack, setRedoStack] = useState<ClothingItem[][]>([]);
   const [isFavorited, setIsFavorited] = useState(() => {
@@ -94,7 +92,6 @@ export default function TodayOutfit() {
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const allScenes = useMemo(() => getAllScenes(), [customScenes]);
-  const allStyles = useMemo(() => getAllStyles(), [customStyles]);
 
   const [outfitHistory, setOutfitHistory] = useState<OutfitRecord[]>([]);
   const displayItems = recommendedItems.length > 0 ? recommendedItems : [];
@@ -223,8 +220,8 @@ export default function TodayOutfit() {
 
   // ── Auto-save draft whenever outfit state changes ──
   useEffect(() => {
-    saveDraft(recommendedItems, season, scene, outfitStyle);
-  }, [recommendedItems, season, scene, outfitStyle]);
+    saveDraft(recommendedItems, season, scene);
+  }, [recommendedItems, season, scene]);
   // ── Close wardrobe on outside clicks (except parallel-action buttons) ──
   useEffect(() => {
     if (!isWardrobeOpen) return;
@@ -387,7 +384,7 @@ export default function TodayOutfit() {
     let thumbnail: string | undefined;
     try { thumbnail = await generateOutfitThumbnail() || undefined; } catch { /* silent */ }
     
-    const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
+    const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: "default", season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
@@ -435,95 +432,179 @@ export default function TodayOutfit() {
         >
           <RefreshCw size={14} className={`text-neutral-400 ${weatherLoading ? "animate-spin" : ""}`} />
         </button>
+        <span className="text-xs text-neutral-400">{todayLabel}</span>
       </div>
-      {/* Row: dressing advice (left) + 品字形 widget (right) */}
-      <div className="shrink-0 flex items-start px-4 pb-1 pr-4 gap-3">
-        {/* Dressing advice */}
-        <div className="flex-1 min-w-0">
-          {weatherAdvice && !weatherLoading && (
-            <p className="text-[11px] text-neutral-500 leading-relaxed">{weatherAdvice}</p>
-          )}
+      {/* Dressing advice */}
+      {weatherAdvice && !weatherLoading && (
+        <div className="shrink-0 px-4 pb-1">
+          <p className="text-[11px] text-neutral-500 leading-relaxed">{weatherAdvice}</p>
         </div>
-        {/* ── 品字形：日期 + 场景/风格 （右上角） ── */}
-        <div className="shrink-0">
-          <div className="rounded-xl border border-[#E8E2D8] overflow-hidden">
-            {/* 顶部通栏：日期 */}
-            <div className="px-3 py-1.5 text-center border-b border-[#E8E2D8]">
-              <span className="text-xs text-neutral-500">{todayLabel}</span>
+      )}
+
+      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
+        <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
+
+        {/* Action buttons — right side, centered in gap */}
+        {(() => { const iconS = isWardrobeOpen ? 17 : 20; return (
+        <div
+          className="absolute right-[12px] z-10 flex flex-col gap-3"
+          style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
+        >
+          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HangerIcon size={iconS} />
+          </button>
+          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <HistoryIcon size={iconS} />
+          </button>
+          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+            <Sparkles size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
+            <Undo2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
+            <Redo2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
+            <Heart size={iconS} fill={isFavorited ? "currentColor" : "none"} />
+          </button>
+          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
+            <Trash2 size={iconS} />
+          </button>
+          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <CheckSquare size={iconS} />
+          </button>
+          <button onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+            <Share2 size={iconS} />
+          </button>
+        </div>
+        ); })() }
+
+        {/* Recommend card */}
+        {showRecommend && (
+          <div ref={recommendRef} className="absolute right-14 top-1/2 -translate-y-1/2 z-10 animate-fade-in">
+            <div className="bg-white rounded-xl shadow-xl border border-neutral-100 p-3 w-48">
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="text-sm">{weather.icon}</span>
+                <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
+              </div>
+              {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
+              <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
+                {isRecommending ? (
+                  <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>
+                ) : recommendedItems.length === 0 ? (
+                  <div className="text-center py-4">
+                    <p className="text-[10px] text-neutral-300 mb-1">暂无匹配单品</p>
+                    <p className="text-[9px] text-neutral-300">请先在衣橱添加衣物</p>
+                  </div>
+                ) : (
+                  recommendedItems.map(item => (
+                    <div key={item.id} className="flex items-center gap-1.5 rounded-lg bg-neutral-50 p-1.5">
+                      <div className="w-8 h-8 rounded-md bg-neutral-100 overflow-hidden shrink-0">
+                        {item.imageUrl ? <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[9px] text-neutral-400">{item.name || item.category}</div>}
+                      </div>
+                      <div className="flex-1 min-w-0"><span className="text-[10px] truncate block">{item.name || item.category}</span></div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <button onClick={() => setRecommendSeed(Date.now())} disabled={isRecommending} className="flex-1 rounded-lg bg-neutral-100 py-1.5 flex items-center justify-center text-neutral-500 disabled:opacity-50">
+                  <RefreshCw size={14} className={isRecommending ? "animate-spin" : ""} />
+                </button>
+                <button onClick={handleApplyRecommend} disabled={isRecommending || recommendedItems.length === 0} className="flex-1 rounded-lg bg-neutral-900 py-1.5 flex items-center justify-center text-white disabled:opacity-50 text-xs font-medium">
+                  应用
+                </button>
+              </div>
             </div>
-            {/* 下层：左右两个等大格子 */}
-            <div className="flex divide-x divide-[#E8E2D8]">
-              {/* 左格：出行场景 */}
-              <div className="flex-1 py-1.5 flex items-center justify-center">
-                <DropdownMenu
-                  value={scene}
-                  onChange={(v) => setScene(v)}
-                  placeholder="出行场景"
-                  direction="auto"
-                  triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
-                  items={allScenes.map(s => ({ value: s, label: s }))}
-                customActions={[
-                  { value: "__custom__", label: "+ 自定义场景", onClick: () => {
-                    const s2 = prompt("输入自定义场景（1-4个汉字）");
-                    if (s2 && s2.trim()) {
-                      const trimmed = s2.trim();
-                      const all = getAllScenes();
-                      if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
-                        const next = [...loadCustomScenes(), trimmed];
-                        saveCustomScenes(next);
-                        setCustomScenes(next);
-                        setScene(trimmed);
-                      }
-                    }
-                  }},
-                  ...(customScenes.length > 0 ? [{ value: "__delete__", label: "− 删除场景", onClick: () => {
-                    const del = prompt("输入要删除的场景名");
-                    if (del && del.trim()) {
-                      const customs = loadCustomScenes();
-                      const filtered = customs.filter(s => s !== del.trim());
-                      saveCustomScenes(filtered);
-                      setCustomScenes(filtered);
-                      if (scene === del.trim()) setScene("");
-                    }
-                  }}] : []),
-                ]}
-              />
+          </div>
+        )}
+
+        {/* History panel */}
+        {activePanel === "history" && outfitHistory.length > 0 && (
+          <div ref={historyRef} className="absolute right-14 left-3 top-1/2 -translate-y-1/2 z-10 animate-fade-in bg-white rounded-xl shadow-xl border border-neutral-100 p-3 max-h-[60vh] overflow-y-auto">
+            <h3 className="text-xs font-semibold mb-2">穿搭记录</h3>
+            <div className="grid grid-cols-3 gap-1.5">
+              {outfitHistory.slice(0, 6).map(rec => {
+                return (
+                  <button key={rec.date} onClick={() => handleHistoryReuse(rec)} className="rounded-lg bg-neutral-50 p-1.5 hover:bg-neutral-100 text-left">
+                    <div className="aspect-square rounded-md bg-neutral-100 overflow-hidden mb-1 flex items-center justify-center">
+                      {rec.thumbnail ? (
+                        <CachedImage src={rec.thumbnail} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className={`w-full h-full grid gap-px ${rec.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                          {rec.items.map((item, i) => (
+                            <div key={i} className="bg-neutral-200/50 flex items-center justify-center overflow-hidden">
+                              {item.imageUrl ? (
+                                <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-[8px] text-neutral-400">{item.category}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[9px] truncate">{rec.date.slice(5)}</p>
+                    {rec.weather && <p className="text-[8px] text-neutral-400">{rec.weather.icon}{rec.weather.temp}°</p>}
+                  </button>
+                );
+              })}
             </div>
-            {/* 右格：穿搭风格 */}
-            <div className="flex-1 py-1.5 flex items-center justify-center">
-              <DropdownMenu
-                value={outfitStyle}
-                onChange={(v) => setOutfitStyle(v)}
-                placeholder="穿搭风格"
-                direction="auto"
-                triggerClassName="text-xs text-neutral-500 outline-none cursor-pointer leading-none min-h-0 min-w-[64px]"
-                items={allStyles.map(s => ({ value: s, label: s }))}
-                customActions={[
-                  { value: "__custom__", label: "+ 自定义风格", onClick: () => {
-                    const s2 = prompt("输入自定义风格（1-4个汉字）");
-                    if (s2 && s2.trim()) {
-                      const trimmed = s2.trim();
-                      const all = getAllStyles();
-                      if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
-                        const next = [...loadCustomStyles(), trimmed];
-                        saveCustomStyles(next);
-                        setCustomStyles(next);
-                        setOutfitStyle(trimmed);
-                      }
+          </div>
+        )}
+      </div>
+
+      {/* ── Scene & season bar ── */}
+      <div className="shrink-0 pl-2 pr-12" style={{ paddingTop: 0 }}>
+        <div className="mx-auto rounded-2xl bg-neutral-100/60 flex gap-1.5 px-1.5 py-0.5" style={{ width: "93%" }}>
+          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 65%", paddingTop: 1, paddingBottom: 1 }}>
+            <DropdownMenu
+              value={scene}
+              onChange={(v) => setScene(v)}
+              placeholder="出行场景"
+              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
+              items={allScenes.map(s => ({ value: s, label: s }))}
+              customActions={[
+                { value: "__custom__", label: "+ 自定义场景", onClick: () => {
+                  const s2 = prompt("输入自定义场景");
+                  if (s2 && s2.trim()) {
+                    const trimmed = s2.trim();
+                    const all = getAllScenes();
+                    if (!all.some(x => x.toLowerCase() === trimmed.toLowerCase())) {
+                      const next = [...loadCustomScenes(), trimmed];
+                      saveCustomScenes(next);
+                      setCustomScenes(next);
+                      setScene(trimmed);
                     }
-                  }},
-                  ...(customStyles.length > 0 ? [{ value: "__delete__", label: "− 删除风格", onClick: () => {
-                    const del = prompt("输入要删除的风格名");
-                    if (del && del.trim()) {
-                      const filtered = loadCustomStyles().filter(s => s !== del.trim());
-                      saveCustomStyles(filtered);
-                      setCustomStyles(filtered);
-                      if (outfitStyle === del.trim()) setOutfitStyle("");
-                    }
-                  }}] : []),
-                ]}
-              />
-            </div>
+                  }
+                }},
+                ...(customScenes.length > 0 ? [{ value: "__delete__", label: "− 删除场景", onClick: () => {
+                  const del = prompt("输入要删除的场景标签名");
+                  if (del && del.trim()) {
+                    const customs = loadCustomScenes();
+                    const filtered = customs.filter(s => s !== del.trim());
+                    saveCustomScenes(filtered);
+                    setCustomScenes(filtered);
+                    if (scene === del.trim()) setScene("");
+                  }
+                }}] : []),
+              ]}
+            />
+          </div>
+          <div className="rounded-2xl bg-white flex items-center justify-center" style={{ flex: "0 0 34%", paddingTop: 1, paddingBottom: 1 }}>
+            <DropdownMenu
+              value={season}
+              onChange={(v) => setSeason(v)}
+              placeholder="季节"
+              triggerClassName="py-px text-xs outline-none cursor-pointer leading-none min-h-0"
+              items={[
+                { value: "春", label: "🌸 春" },
+                { value: "夏", label: "☀️ 夏" },
+                { value: "秋", label: "🍁 秋" },
+                { value: "冬", label: "❄️ 冬" },
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -639,118 +720,3 @@ export default function TodayOutfit() {
     </div>
   );
 }
-            <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
-        <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
-
-        {/* Action buttons — right side, centered in gap */}
-        {(() => { const iconS = isWardrobeOpen ? 17 : 20; return (
-        <div
-          className="absolute right-[12px] z-10 flex flex-col gap-3"
-          style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
-        >
-          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HangerIcon size={iconS} />
-          </button>
-          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <HistoryIcon size={iconS} />
-          </button>
-          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
-            <Sparkles size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
-            <Undo2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
-            <Redo2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
-            <Heart size={iconS} fill={isFavorited ? "currentColor" : "none"} />
-          </button>
-          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
-            <Trash2 size={iconS} />
-          </button>
-          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <CheckSquare size={iconS} />
-          </button>
-          <button onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
-            <Share2 size={iconS} />
-          </button>
-        </div>
-        ); })() }
-
-        {/* Recommend card */}
-        {showRecommend && (
-          <div ref={recommendRef} className="absolute right-14 top-1/2 -translate-y-1/2 z-10 animate-fade-in">
-            <div className="bg-white rounded-xl shadow-xl border border-neutral-100 p-3 w-48">
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-sm">{weather.icon}</span>
-                <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
-              </div>
-              {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
-              <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
-                {isRecommending ? (
-                  <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>
-                ) : recommendedItems.length === 0 ? (
-                  <div className="text-center py-4">
-                    <p className="text-[10px] text-neutral-300 mb-1">暂无匹配单品</p>
-                    <p className="text-[9px] text-neutral-300">请先在衣橱添加衣物</p>
-                  </div>
-                ) : (
-                  recommendedItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-1.5 rounded-lg bg-neutral-50 p-1.5">
-                      <div className="w-8 h-8 rounded-md bg-neutral-100 overflow-hidden shrink-0">
-                        {item.imageUrl ? <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[9px] text-neutral-400">{item.name || item.category}</div>}
-                      </div>
-                      <div className="flex-1 min-w-0"><span className="text-[10px] truncate block">{item.name || item.category}</span></div>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="flex gap-1.5">
-                <button onClick={() => setRecommendSeed(Date.now())} disabled={isRecommending} className="flex-1 rounded-lg bg-neutral-100 py-1.5 flex items-center justify-center text-neutral-500 disabled:opacity-50">
-                  <RefreshCw size={14} className={isRecommending ? "animate-spin" : ""} />
-                </button>
-                <button onClick={handleApplyRecommend} disabled={isRecommending || recommendedItems.length === 0} className="flex-1 rounded-lg bg-neutral-900 py-1.5 flex items-center justify-center text-white disabled:opacity-50 text-xs font-medium">
-                  应用
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* History panel */}
-        {activePanel === "history" && outfitHistory.length > 0 && (
-          <div ref={historyRef} className="absolute right-14 left-3 top-1/2 -translate-y-1/2 z-10 animate-fade-in bg-white rounded-xl shadow-xl border border-neutral-100 p-3 max-h-[60vh] overflow-y-auto">
-            <h3 className="text-xs font-semibold mb-2">穿搭记录</h3>
-            <div className="grid grid-cols-3 gap-1.5">
-              {outfitHistory.slice(0, 6).map(rec => {
-                return (
-                  <button key={rec.date} onClick={() => handleHistoryReuse(rec)} className="rounded-lg bg-neutral-50 p-1.5 hover:bg-neutral-100 text-left">
-                    <div className="aspect-square rounded-md bg-neutral-100 overflow-hidden mb-1 flex items-center justify-center">
-                      {rec.thumbnail ? (
-                        <CachedImage src={rec.thumbnail} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className={`w-full h-full grid gap-px ${rec.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                          {rec.items.map((item, i) => (
-                            <div key={i} className="bg-neutral-200/50 flex items-center justify-center overflow-hidden">
-                              {item.imageUrl ? (
-                                <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <span className="text-[8px] text-neutral-400">{item.category}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-[9px] truncate">{rec.date.slice(5)}</p>
-                    {rec.weather && <p className="text-[8px] text-neutral-400">{rec.weather.icon}{rec.weather.temp}°</p>}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      
