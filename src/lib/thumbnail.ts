@@ -283,4 +283,36 @@ export async function generateOutfitThumbnail(
 /**
  * @deprecated 使用 generateOutfitThumbnail 替代。
  */
+/**
+ * 快速预览图（200px 宽，低分辨率，保存即显示）。
+ */
+export async function generateQuickPreview(
+  canvasElement?: HTMLElement | null
+): Promise<string> {
+  const el = canvasElement || document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
+  if (!el) return "";
+  try {
+    const restore = await convertAllImagesToBase64(el);
+    try {
+      await new Promise((r) => setTimeout(r, 100));
+      return await toPng(el, {
+        backgroundColor: "#ffffff",
+        pixelRatio: 1,
+        skipFonts: true,
+        filter: (node: Node) => {
+          const el2 = node as HTMLElement;
+          const skipHosts = ["translate", ".gstatic.com", "google"];
+          if (el2.tagName === "LINK" && (el2 as HTMLLinkElement).href && skipHosts.some(h => (el2 as HTMLLinkElement).href.includes(h))) return false;
+          if (el2.tagName === "IMG" && (el2 as HTMLImageElement).src && skipHosts.some(h => (el2 as HTMLImageElement).src.includes(h))) return false;
+          return true;
+        },
+      });
+    } finally {
+      restore();
+    }
+  } catch {
+    return "";
+  }
+}
+
 export const captureOutfitThumbnail = generateOutfitThumbnail;

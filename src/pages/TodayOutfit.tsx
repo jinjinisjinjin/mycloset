@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Heart, Trash2 } from "lucide-react";
-import { generateOutfitThumbnail } from "@/lib/thumbnail";
+import { generateOutfitThumbnail, generateQuickPreview } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
 import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
@@ -383,17 +383,30 @@ export default function TodayOutfit() {
   const handleSaveOutfit = async () => {
     if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品" }); return; }
     const ds = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    
+    const items = [...recommendedItems];
+
+    // 1. 快速预览先显示
     let thumbnail: string | undefined;
-    try { thumbnail = await generateOutfitThumbnail() || undefined; } catch { /* silent */ }
-    
-    const r: OutfitRecord = { date: ds, items: recommendedItems, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
+    try { thumbnail = await generateQuickPreview() || undefined; } catch {}
+    const r: OutfitRecord = { date: ds, items, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
     else o.push(r);
-    saveOutfits(o).then(() => {}).catch(() => saveLocalOutfits(o));
     toast({ title: "保存成功", duration: 800 });
+
+    // 2. 后台高清缩略图
+    try {
+      const hdThumb = await generateOutfitThumbnail() || undefined;
+      const r2: OutfitRecord = { ...r, thumbnail: hdThumb || thumbnail };
+      const o2 = loadOutfits();
+      const idx2 = o2.findIndex(x => x.date === ds);
+      if (idx2 >= 0) o2[idx2] = r2;
+      else o2.push(r2);
+      saveOutfits(o2).then(() => {}).catch(() => saveLocalOutfits(o2));
+    } catch {
+      saveOutfits(o).then(() => {}).catch(() => saveLocalOutfits(o));
+    }
   };
 
   const handleHistoryReuse = useCallback((rec: { items: ClothingItem[]; date: string }) => {

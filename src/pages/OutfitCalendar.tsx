@@ -3,10 +3,11 @@ import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare 
 import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
 import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
 import DropdownMenu from "@/components/DropdownMenu";
-import { generateOutfitThumbnail } from "@/lib/thumbnail";
+import { generateOutfitThumbnail, generateQuickPreview } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import WardrobeStats from "@/components/WardrobeStats";
 import CachedImage from "@/components/CachedImage";
+import ThumbnailCell from "@/components/ThumbnailCell";
 import { toast } from "@/hooks/use-toast";
 
 const THUMB_GRADIENT = "bg-gradient-to-b from-white via-neutral-50 to-neutral-100";
@@ -38,27 +39,41 @@ export default function OutfitCalendar() {
   const handleQuickAddSave = async () => {
     if (quickAddItems.length === 0) return;
     setQuickAddSaving(true);
+    const items = [...quickAddItems];
+    const scene = quickAddScene || undefined;
+    const season = quickAddSeason || undefined;
+    const date = quickAddDate;
+
+    // 1. 先本地快速预览 → 立即显示
+    const quickThumb = await generateQuickPreview(quickCanvasRef.current);
+    const previewRecord: OutfitRecord = {
+      date, items, scene, season, thumbnail: quickThumb || undefined,
+    };
+    const o = loadOutfits();
+    const idx = o.findIndex(x => x.date === date);
+    if (idx >= 0) o[idx] = previewRecord;
+    else o.push(previewRecord);
+    setOutfits(o);
+    setQuickAddOpen(false);
+    setQuickAddItems([]);
+    setQuickAddSeason("");
+    setQuickAddScene("");
+    setQuickAddSaving(false);
+
+    // 2. 后台生成高清缩略图 + 云端同步
     try {
       const thumb = await generateOutfitThumbnail(quickCanvasRef.current);
-      const r: OutfitRecord = {
-        date: quickAddDate,
-        items: [...quickAddItems],
-        scene: quickAddScene || undefined,
-        season: quickAddSeason || undefined,
-        thumbnail: thumb || undefined,
-      };
-      const o = loadOutfits();
-      const idx = o.findIndex(x => x.date === quickAddDate);
-      if (idx >= 0) o[idx] = r;
-      else o.push(r);
+      const finalRecord: OutfitRecord = { ...previewRecord, thumbnail: thumb || quickThumb || undefined };
+      const o2 = loadOutfits();
+      const idx2 = o2.findIndex(x => x.date === date);
+      if (idx2 >= 0) o2[idx2] = finalRecord;
+      else o2.push(finalRecord);
+      setOutfits(o2);
+      saveOutfitsCloud(o2).then(() => {}).catch(() => {});
+    } catch {
+      // 后台失败不影响，预览图已在
       saveOutfitsCloud(o).then(() => {}).catch(() => {});
-      setOutfits(o);
-      setQuickAddOpen(false);
-      setQuickAddItems([]);
-      setQuickAddSeason("");
-      setQuickAddScene("");
-    } catch { /* silent */ }
-    setQuickAddSaving(false);
+    }
   };
 
   // ── 云端加载穿搭 + 收藏 ──
@@ -210,23 +225,7 @@ export default function OutfitCalendar() {
                 <span>{day}</span>
                 {outfit && outfit.items.length > 0 ? (
                   <div className="w-10 h-10 mt-0.5 rounded-xl overflow-hidden bg-background flex items-center justify-center">
-                    {outfit.thumbnail ? (
-                      <>
-                        {outfit.thumbnail.startsWith("data:") ? (
-                          <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <CachedImage
-                            src={outfit.thumbnail}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            onLoad={() => console.log("[日历] 缩略图加载成功 " + ds)}
-                            onError={() => console.warn("[日历] 缩略图加载失败 date:", ds, "url:", (outfit.thumbnail || "").slice(0, 80))}
-                          />
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-[9px] text-neutral-400">服饰</span>
-                    )}
+                    <ThumbnailCell src={outfit.thumbnail} className="w-full h-full object-cover" />
                   </div>
                 ) : outfit ? (
                   <span className="text-[9px] mt-0.5 text-neutral-400">服饰</span>
@@ -256,11 +255,7 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {coverOutfit?.thumbnail ? (
-                    coverOutfit.thumbnail.startsWith("data:") ? (
-                      <img src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
-                    ) : (
-                      <CachedImage src={coverOutfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
-                    )
+                    <ThumbnailCell src={coverOutfit.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" />
                   ) : coverOutfit?.items?.length ? (
                     <div className={`grid gap-px ${coverOutfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} w-full h-full`}>
                       {coverOutfit.items.map((item, i) => (
@@ -330,11 +325,7 @@ export default function OutfitCalendar() {
               >
                 <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
                   {fav.thumbnail ? (
-                    fav.thumbnail.startsWith("data:") ? (
-                      <img src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
-                    ) : (
-                      <CachedImage src={fav.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
-                    )
+                    <ThumbnailCell src={fav.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
                       <Heart size={24} strokeWidth={1.5} />
