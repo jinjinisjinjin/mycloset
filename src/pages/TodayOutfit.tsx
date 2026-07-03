@@ -446,7 +446,7 @@ export default function TodayOutfit() {
             )}
           </div>
           {weatherAdvice && !weatherLoading && (
-            <div className="flex items-start gap-2 pl-0.5 pt-0.5">
+            <div className="flex items-center gap-2 pl-0.5 pt-0.5">
               <span className="text-[13px] font-medium text-neutral-400 italic shrink-0 leading-tight">{seasonLabel}</span>
               <p className="text-[11px] text-neutral-500 leading-snug">{weatherAdvice}</p>
             </div>
