@@ -108,6 +108,46 @@ export default function Wardrobe() {
     setNewCategoryName("");
   };
 
+  // ── 粘贴图片 ──
+  const handlePasteImage = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const types = item.types;
+        for (const t of types) {
+          if (t.startsWith("image/")) {
+            const blob = await item.getType(t);
+            const reader = new FileReader();
+            const dataUrl = await new Promise<string>((resolve) => {
+              reader.onload = () => resolve(reader.result as string);
+              reader.readAsDataURL(blob);
+            });
+            setUploadedPreviews(prev => [...prev, dataUrl]);
+            if (!showAdd) setShowAdd(true);
+            return;
+          }
+        }
+      }
+      toast({ title: "剪贴板未识别到可用图片", description: "请复制衣物图片后重试" });
+    } catch {
+      toast({ title: "剪贴板未识别到可用图片", description: "请复制衣物图片后重试" });
+    }
+  };
+
+  // ── Ctrl+V / ⌘V 粘贴快捷键 ──
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "v") {
+        const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+        if (tag === "input" || tag === "textarea") return;
+        e.preventDefault();
+        handlePasteImage();
+      }
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [showAdd, uploadedPreviews]);
+
   const handleDeleteCategory = (cat: string) => {
     if (cat === "全部") return;
     const customs = loadCustomCategories();
