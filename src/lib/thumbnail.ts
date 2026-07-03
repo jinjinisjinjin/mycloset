@@ -3,14 +3,15 @@ import { toPng } from "html-to-image";
 /**
  * ── 统一穿搭缩略图生成 ──
  *
- * 所有调用方（保存/收藏/分享/日历）共用此函数，保证风格统一。
+ * 移动端核心策略：截图前将画布内所有 <img> 的 src
+ * 强制转为稳定的 Base64 data URL，彻底杜绝 WebKitBlobResource 错误。
  *
  * 处理流程：
- * 1. 将 DOM 内 blob:// 图片转为 data: URL（html-to-image 无法处理 blob://）
- * 2. 调用 toPng 截取画布
- * 3. 裁切内容区域（去除空白边缘）
- * 4. 补全为正方形，渐变背景填充
- * 5. 输出 400×400 JPEG data URL
+ * 1. 遍历所有 <img>，fetch → blob → FileReader → data: URL
+ * 2. 等每张图 onload 确认解码完毕
+ * 3. toPng 截图（此时所有 src 都是内联 Base64）
+ * 4. 裁切 + 正方形 + 边框
+ * 5. 还原 src（不污染 DOM）
  */
 
 const OUTPUT_SIZE = 400;
@@ -20,56 +21,71 @@ const BORDER_WIDTH = 8;
 const CORNER_RADIUS = 24;
 const JPEG_QUALITY = 0.88;
 
-/** blob:// URL → data: URL（读取 Blob，通过 FileReader 获得 base64） */
-async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
-  const resp = await fetch(blobUrl);
-  const blob = await resp.blob();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
-/** 等待元素内所有 <img> 加载完成（含异步 Image 解码） */
-async function waitForAllImages(el: HTMLElement, timeoutMs = 4000): Promise<void> {
-  const imgs = el.querySelectorAll<HTMLImageElement>("img");
-  if (imgs.length === 0) return;
-  const promises = Array.from(imgs).map(async (img) => {
-    // 已经加载完成且尺寸 > 0 → 跳过
-    if (img.complete && img.naturalWidth > 0) return;
-    return new Promise<void>((resolve) => {
-      const done = () => resolve();
-      const timeout = setTimeout(done, timeoutMs);
-      const cleanup = () => { clearTimeout(timeout); };
-      img.addEventListener("load", cleanup, { once: true });
-      img.addEventListener("loadend", done, { once: true });
-      img.addEventListener("error", done, { once: true });
+/**
+ * 任意图片 URL（http://, blob://, data:）→ 稳定 Base64 data URL。
+ * 已经是 data: 的直接返回。
+ */
+async function imgUrlToBase64(src: string): Promise<string> {
+  if (src.startsWith("data:")) return src;
+  try {
+    const resp = await fetch(src, { mode: "cors" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
     });
-  });
-  await Promise.all(promises);
+  } catch (e) {
+    console.warn("[Blob修复] 单张转换失败:", src.slice(0, 80), e);
+    return "";
+  }
 }
 
-/** 将所有 blob:// src 替换为 data: URL，返回还原函数 */
-async function fixBlobImages(el: HTMLElement): Promise<() => void> {
-  const imgs = el.querySelectorAll<HTMLImageElement>("img");
+/**
+ * 强制将画布内所有 <img> 转为 Base64，每张显式等待 onload。
+ * 返回还原函数。
+ */
+export async function convertAllImagesToBase64(el: HTMLElement): Promise<() => void> {
+  const imgs = Array.from(el.querySelectorAll<HTMLImageElement>("img"));
   const rollback: [HTMLImageElement, string][] = [];
+  let converted = 0;
+
   for (const img of imgs) {
-    if (img.src.startsWith("blob:")) {
-      try {
-        const dataUrl = await blobUrlToDataUrl(img.src);
-        rollback.push([img, img.src]);
-        img.src = dataUrl;
-      } catch {
-        // 该图片无法转换 → 跳过（还原时也不影响）
+    const origSrc = img.src;
+    // 跳过空/about:blank/本页面 URL
+    if (!origSrc || origSrc === window.location.href || origSrc.startsWith("about:")) continue;
+    // 已经是 base64 且已加载完成 → 跳过
+    if (origSrc.startsWith("data:") && img.complete && img.naturalWidth > 0) continue;
+
+    const base64 = await imgUrlToBase64(origSrc);
+    if (!base64) continue;
+
+    rollback.push([img, origSrc]);
+    converted++;
+
+    // 写入新 src 并显式等待 onload
+    await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      const t = setTimeout(done, 5000);
+
+      const onDone = () => { clearTimeout(t); resolve(); };
+      if (img.complete && img.naturalWidth > 0) {
+        // 同源 data: 可能瞬间完成，先设 src 再等一帧
+        img.src = base64;
+        requestAnimationFrame(onDone);
+      } else {
+        img.addEventListener("load", () => onDone(), { once: true });
+        img.addEventListener("error", () => onDone(), { once: true });
+        img.src = base64;
       }
-    }
+    });
   }
+
+  console.log(`[Blob修复] 已将 ${converted} 张图片转为 Base64`);
   return () => {
-    for (const [img, orig] of rollback) {
-      img.src = orig;
-    }
+    for (const [img, orig] of rollback) img.src = orig;
   };
 }
 
@@ -107,7 +123,7 @@ function findContentBounds(img: HTMLImageElement): { left: number; top: number; 
       const maxC = Math.max(r, g, b);
       const minC = Math.min(r, g, b);
       const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-      if (lum > 245 && sat < 0.08) continue; // 接近白色的纯白/浅灰背景
+      if (lum > 245 && sat < 0.08) continue;
       hasContent = true;
       if (x < minX) minX = x;
       if (y < minY) minY = y;
@@ -131,7 +147,6 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
   out.height = OUTPUT_SIZE;
   const octx = out.getContext("2d")!;
 
-  // 圆角路径（用于裁剪内容 + 白色背景 + 边框）
   const roundedPath = () => {
     octx.beginPath();
     octx.moveTo(CORNER_RADIUS, 0);
@@ -149,22 +164,18 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
   octx.save();
   octx.clip();
 
-  // 白色背景
   octx.fillStyle = BG_COLOR;
   octx.fill();
 
-  // 可用区域（留出边框）
   const innerPadding = BORDER_WIDTH * 2;
   const usable = OUTPUT_SIZE - innerPadding;
 
   if (!bounds || bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
-    // 无有效内容 → 整张图居中放置
     const scale = Math.min(usable / sourceImg.naturalWidth, usable / sourceImg.naturalHeight) * 0.85;
     const sw = sourceImg.naturalWidth * scale;
     const sh = sourceImg.naturalHeight * scale;
     octx.drawImage(sourceImg, (OUTPUT_SIZE - sw) / 2, (OUTPUT_SIZE - sh) / 2, sw, sh);
   } else {
-    // 裁切内容区域，增加 13% 边距后再居中放置
     let cw = bounds.right - bounds.left + 1;
     let ch = bounds.bottom - bounds.top + 1;
     const pad = Math.max(cw, ch) * 0.13;
@@ -182,7 +193,6 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
     octx.drawImage(sourceImg, srcLeft, srcTop, srcW, srcH, dx, dy, dw, dh);
   }
 
-  // 恢复变换层，重新画路径画边框
   octx.restore();
   roundedPath();
   octx.strokeStyle = BORDER_COLOR;
@@ -193,34 +203,19 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
 }
 
 /**
- * 统一缩略图生成入口。
- *
- * @param canvasElement - 画布 DOM 元素引用（可选，默认查找 [data-outfit-canvas]）
- * @returns JPEG data URL，失败返回空字符串
+ * 单次截图执行（供 retry 包装调用）
  */
-export async function generateOutfitThumbnail(
-  canvasElement?: HTMLElement | null
-): Promise<string> {
-  const el = canvasElement || document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
-  if (!el) {
-    console.warn("[generateOutfitThumbnail] 未找到画布元素");
-    return "";
-  }
-
-  // 截图前统计
+async function doCapture(el: HTMLElement): Promise<string> {
   const itemCount = el.querySelectorAll<HTMLElement>('[data-outfit-item]').length || el.children.length;
   const imgCount = el.querySelectorAll<HTMLImageElement>("img").length;
   const rect = el.getBoundingClientRect();
   console.log(`[缩略图] 生成模式：截图，画布尺寸：${Math.round(rect.width)}×${Math.round(rect.height)}，衣物数量：${itemCount}，图片数量：${imgCount}`);
 
-  // 1. 等待所有图片加载完成（移动端关键 — 图片异步加载可能导致截图空白）
-  await waitForAllImages(el);
-
-  // 2. 修复 blob:// → data: URL
-  const restore = await fixBlobImages(el);
+  // 核心：所有图片转 Base64（Blob + HTTP 全覆盖）
+  const restore = await convertAllImagesToBase64(el);
 
   try {
-    // 3. 再等一帧确保布局稳定
+    // 等一帧让布局稳定
     await new Promise((r) => setTimeout(r, 100));
     const pngDataUrl = await toPng(el, {
       backgroundColor: "#ffffff",
@@ -235,19 +230,46 @@ export async function generateOutfitThumbnail(
       },
     });
     if (!pngDataUrl) return "";
-
-    // 裁切为正方形缩略图
     return await cropToSquare(pngDataUrl);
-  } catch (e) {
-    console.error("[generateOutfitThumbnail] 截图失败:", e);
-    return "";
   } finally {
     restore();
   }
 }
 
 /**
+ * 统一缩略图生成入口（含重试）。
+ *
+ * @param canvasElement - 画布 DOM 元素引用（可选，默认查找 [data-outfit-canvas]）
+ * @returns JPEG data URL，失败返回空字符串
+ */
+export async function generateOutfitThumbnail(
+  canvasElement?: HTMLElement | null
+): Promise<string> {
+  const el = canvasElement || document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
+  if (!el) {
+    console.warn("[generateOutfitThumbnail] 未找到画布元素");
+    return "";
+  }
+
+  // 首次尝试
+  try {
+    return await doCapture(el);
+  } catch (e) {
+    console.warn("[缩略图] 首次截图失败，自动重试...", e);
+  }
+
+  // 等待一下再重试（让被 GC 的 Blob 有机会重新 fetch）
+  await new Promise((r) => setTimeout(r, 800));
+
+  try {
+    return await doCapture(el);
+  } catch (e) {
+    console.error("[generateOutfitThumbnail] 重试仍失败:", e);
+    return "";
+  }
+}
+
+/**
  * @deprecated 使用 generateOutfitThumbnail 替代。
- * 保留此别名以兼容遗留调用方。
  */
 export const captureOutfitThumbnail = generateOutfitThumbnail;

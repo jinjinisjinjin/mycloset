@@ -2,6 +2,7 @@ import { useRef, useState, useCallback, useEffect } from "react";
 import { X, Share2, Download, RefreshCw } from "lucide-react";
 import { toPng } from "html-to-image";
 import { loadProfile } from "@/lib/store";
+import { convertAllImagesToBase64 } from "@/lib/thumbnail";
 
 interface FlatLaySharePosterProps {
   open: boolean;
@@ -12,50 +13,7 @@ interface FlatLaySharePosterProps {
   season?: string;
 }
 
-/** blob:// URL → data: URL */
-async function blobUrlToDataUrl(blobUrl: string): Promise<string> {
-  const resp = await fetch(blobUrl);
-  const blob = await resp.blob();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
-/** 等待所有 img 加载完成 */
-async function waitAllImages(el: HTMLElement, ms = 5000): Promise<void> {
-  const imgs = el.querySelectorAll<HTMLImageElement>("img");
-  await Promise.all(
-    Array.from(imgs).map(
-      (img) =>
-        new Promise<void>((resolve) => {
-          if (img.complete && img.naturalWidth > 0) return resolve();
-          const done = () => resolve();
-          const t = setTimeout(done, ms);
-          img.addEventListener("load", () => { clearTimeout(t); done(); }, { once: true });
-          img.addEventListener("error", () => { clearTimeout(t); done(); }, { once: true });
-        })
-    )
-  );
-}
-
-/** 修复所有 blob:// 为 data: URL，返回还原函数 */
-async function fixBlobs(el: HTMLElement): Promise<() => void> {
-  const imgs = el.querySelectorAll<HTMLImageElement>("img");
-  const rollback: [HTMLImageElement, string][] = [];
-  for (const img of imgs) {
-    if (img.src.startsWith("blob:")) {
-      try {
-        const dataUrl = await blobUrlToDataUrl(img.src);
-        rollback.push([img, img.src]);
-        img.src = dataUrl;
-      } catch {}
-    }
-  }
-  return () => rollback.forEach(([img, orig]) => { img.src = orig; });
-}
+/** 所有图片（blob:// + http://）强制转 Base64 → 见 @/lib/thumbnail.ts */
 
 export default function FlatLaySharePoster({
   open,
@@ -80,10 +38,8 @@ export default function FlatLaySharePoster({
     if (!posterRef.current || generating) return;
     setGenerating(true);
     try {
-      // 关键：等待所有图片加载完成再截图
-      await waitAllImages(posterRef.current);
-      // 修复 blob:// → data: URL
-      const restore = await fixBlobs(posterRef.current);
+      // 核心：所有图片转 Base64（Blob + HTTP 全覆盖）
+      const restore = await convertAllImagesToBase64(posterRef.current);
       try {
         await new Promise((r) => setTimeout(r, 100));
         const dataUrl = await toPng(posterRef.current, {
