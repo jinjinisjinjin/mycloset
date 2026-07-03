@@ -393,20 +393,21 @@ export default function TodayOutfit() {
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
     else o.push(r);
+    saveOutfits([...o]).then(() => {}).catch(() => saveLocalOutfits(o)); // 立即同步云端
     toast({ title: "保存成功", duration: 800 });
 
     // 2. 后台高清缩略图
     try {
       const hdThumb = await generateOutfitThumbnail() || undefined;
-      const r2: OutfitRecord = { ...r, thumbnail: hdThumb || thumbnail };
-      const o2 = loadOutfits();
-      const idx2 = o2.findIndex(x => x.date === ds);
-      if (idx2 >= 0) o2[idx2] = r2;
-      else o2.push(r2);
-      saveOutfits(o2).then(() => {}).catch(() => saveLocalOutfits(o2));
-    } catch {
-      saveOutfits(o).then(() => {}).catch(() => saveLocalOutfits(o));
-    }
+      if (hdThumb && hdThumb !== thumbnail) {
+        const r2: OutfitRecord = { ...r, thumbnail: hdThumb };
+        const o2 = loadOutfits();
+        const idx2 = o2.findIndex(x => x.date === ds);
+        if (idx2 >= 0) o2[idx2] = r2;
+        else o2.push(r2);
+        saveOutfits(o2).then(() => {}).catch(() => saveLocalOutfits(o2));
+      }
+    } catch { /* 预览已存，背景失败不影响 */ }
   };
 
   const handleHistoryReuse = useCallback((rec: { items: ClothingItem[]; date: string }) => {

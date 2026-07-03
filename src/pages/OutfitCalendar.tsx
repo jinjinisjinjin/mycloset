@@ -6,8 +6,8 @@ import DropdownMenu from "@/components/DropdownMenu";
 import { generateOutfitThumbnail, generateQuickPreview } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import WardrobeStats from "@/components/WardrobeStats";
-import CachedImage from "@/components/CachedImage";
 import ThumbnailCell from "@/components/ThumbnailCell";
+import CachedImage from "@/components/CachedImage";
 import { toast } from "@/hooks/use-toast";
 
 const THUMB_GRADIENT = "bg-gradient-to-b from-white via-neutral-50 to-neutral-100";
@@ -44,7 +44,7 @@ export default function OutfitCalendar() {
     const season = quickAddSeason || undefined;
     const date = quickAddDate;
 
-    // 1. 先本地快速预览 → 立即显示
+    // 1. 先快速预览 → 立即显示 + 存云端
     const quickThumb = await generateQuickPreview(quickCanvasRef.current);
     const previewRecord: OutfitRecord = {
       date, items, scene, season, thumbnail: quickThumb || undefined,
@@ -53,14 +53,15 @@ export default function OutfitCalendar() {
     const idx = o.findIndex(x => x.date === date);
     if (idx >= 0) o[idx] = previewRecord;
     else o.push(previewRecord);
-    setOutfits(o);
+    setOutfits([...o]);
+    saveOutfitsCloud([...o]).then(() => {}).catch(() => {}); // 立即同步云端
     setQuickAddOpen(false);
     setQuickAddItems([]);
     setQuickAddSeason("");
     setQuickAddScene("");
     setQuickAddSaving(false);
 
-    // 2. 后台生成高清缩略图 + 云端同步
+    // 2. 后台高清缩略图 → 静默更新
     try {
       const thumb = await generateOutfitThumbnail(quickCanvasRef.current);
       const finalRecord: OutfitRecord = { ...previewRecord, thumbnail: thumb || quickThumb || undefined };
@@ -68,12 +69,11 @@ export default function OutfitCalendar() {
       const idx2 = o2.findIndex(x => x.date === date);
       if (idx2 >= 0) o2[idx2] = finalRecord;
       else o2.push(finalRecord);
-      setOutfits(o2);
-      saveOutfitsCloud(o2).then(() => {}).catch(() => {});
-    } catch {
-      // 后台失败不影响，预览图已在
-      saveOutfitsCloud(o).then(() => {}).catch(() => {});
-    }
+      if (thumb && thumb !== quickThumb) {
+        setOutfits([...o2]);
+        saveOutfitsCloud([...o2]).then(() => {}).catch(() => {});
+      }
+    } catch { /* 后台失败不影响，预览已存 */ }
   };
 
   // ── 云端加载穿搭 + 收藏 ──
