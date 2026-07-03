@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { X, Plus } from "lucide-react";
-import { ClothingItem, getAllCategories, CATEGORY_TAGS, loadCustomCategories, saveCustomCategories, loadCustomMaterials, saveCustomMaterials, getAllMaterials, loadCustomScenes, saveCustomScenes, getAllScenes } from "@/lib/store";
+import { ClothingItem, getAllCategories, CATEGORY_TAGS, loadCustomCategories, saveCustomCategories, loadCustomMaterials, saveCustomMaterials, getAllMaterials, loadCustomScenes, saveCustomScenes, getAllScenes, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncUpdate } from "@/lib/sync";
 import { useApp } from "@/contexts/AppContext";
 import YearMonthPicker from "@/components/YearMonthPicker";
@@ -27,6 +27,7 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
   const [size, setSize] = useState<string[]>(item.size ? item.size.split("、") : []);
   const [material, setMaterial] = useState<string[]>(item.material ? item.material.split("、") : []);
   const [season, setSeason] = useState(item.season || "");
+  const [color, setColor] = useState(item.color || "");
   const [scene, setScene] = useState<string[]>(item.scene ? item.scene.split("、") : []);
   const [purchaseDate, setPurchaseDate] = useState(item.purchaseDate || "");
 
@@ -63,6 +64,8 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
       size: size.length > 0 ? size.join("、") : undefined,
       material: material.length > 0 ? material.join("、") : undefined,
       season: season || undefined,
+      color: color || undefined,
+      colorGroup: color ? COLOR_TAGS[color] || undefined : undefined,
       scene: scene.length > 0 ? scene.join("、") : undefined,
       purchaseDate: purchaseDate || undefined,
     };
@@ -232,6 +235,25 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
                   }`}
                 >{s}</button>
               ))}
+            </div>
+          </div>
+
+          {/* ── Color ── */}
+          <div>
+            <span className="text-[11px] text-foreground mb-1 block">主色 <span className="text-[10px] text-muted-foreground/60">选填</span></span>
+            <div className="flex flex-wrap gap-1">
+              {ALL_COLORS.map(c => (
+                <button
+                  key={c}
+                  onClick={() => setColor(prev => prev === c ? "" : c)}
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                    color === c ? "bg-muted text-foreground" : "bg-muted/20 text-muted-foreground"
+                  }`}
+                >{c}</button>
+              ))}
+              {color && (
+                <button onClick={() => setColor("")} className="text-[10px] text-muted-foreground/50 hover:text-muted-foreground">清除</button>
+              )}
             </div>
           </div>
 

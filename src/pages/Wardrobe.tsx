@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { processClothingImage } from "@/lib/processClothing";
 import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
-import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories } from "@/lib/store";
+import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate } from "@/lib/sync";
 import { removeCachedImagesByPrefix } from "@/lib/imageCache";
 import { uploadToStorage } from "@/lib/storage";
@@ -47,6 +47,7 @@ export default function Wardrobe() {
   const [newSize, setNewSize] = useState<string[]>([]);
   const [newMaterial, setNewMaterial] = useState<string[]>([]);
   const [newSeason, setNewSeason] = useState("");
+  const [newColor, setNewColor] = useState("");
   const [newScene, setNewScene] = useState<string[]>([]);
   const [newPurchaseDate, setNewPurchaseDate] = useState("");
   // 自定义选项输入
@@ -580,6 +581,8 @@ export default function Wardrobe() {
       size: newSize.length > 0 ? newSize.join("、") : undefined,
       material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
       season: newSeason || undefined,
+      color: newColor || undefined,
+      colorGroup: newColor ? COLOR_TAGS[newColor] || undefined : undefined,
       scene: newScene.length > 0 ? newScene.join("、") : undefined,
       purchaseDate: newPurchaseDate || undefined,
       tempRange: [10, 28], addedAt: new Date().toISOString(),
@@ -703,6 +706,8 @@ export default function Wardrobe() {
       size: newSize.length > 0 ? newSize.join("、") : undefined,
       material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
       season: newSeason || undefined,
+      color: newColor || undefined,
+      colorGroup: newColor ? COLOR_TAGS[newColor] || undefined : undefined,
       scene: newScene.length > 0 ? newScene.join("、") : undefined,
       purchaseDate: newPurchaseDate || undefined,
     };
@@ -1125,7 +1130,25 @@ export default function Wardrobe() {
                 ))}
               </div>
             </div>
-            {/* ④ 适用场景 */}
+            {/* ④ 主色（可选项） */}
+            <div>
+              <span className="text-[11px] text-muted-foreground mb-1 block">主色 <span className="text-[10px] text-muted-foreground/60">选填</span></span>
+              <div className="flex flex-wrap gap-1">
+                {ALL_COLORS.map(c => (
+                  <button
+                    key={c}
+                    onClick={() => setNewColor(prev => prev === c ? "" : c)}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      newColor === c ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                    }`}
+                  >{c}</button>
+                ))}
+                {newColor && (
+                  <button onClick={() => setNewColor("")} className="text-[10px] text-muted-foreground/50 hover:text-muted-foreground">清除</button>
+                )}
+              </div>
+            </div>
+            {/* ⑤ 适用场景 */}
             <div>
               <div className="flex items-center gap-1.5 mb-1">
                 <span className="text-[11px] text-muted-foreground">场景</span>

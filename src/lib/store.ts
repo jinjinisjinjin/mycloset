@@ -76,9 +76,25 @@ export interface ClothingItem {
   size?: string;
   material?: string;
   season?: string;
+  color?: string;
+  colorGroup?: string;
   scene?: string;
   purchaseDate?: string;
 }
+
+// ── 颜色体系统一定义 ──
+export const COLOR_TAGS: Record<string, string> = {
+  // 中性色
+  "黑": "中性色", "白": "中性色", "灰": "中性色", "米色": "中性色", "卡其": "中性色",
+  // 暖色系
+  "红": "暖色系", "粉": "暖色系", "橙": "暖色系", "黄": "暖色系", "棕": "暖色系",
+  // 冷色系
+  "蓝": "冷色系", "藏青": "冷色系", "绿": "冷色系", "紫": "冷色系", "军绿": "冷色系",
+  // 特殊色
+  "牛仔蓝": "特殊色", "条纹/格纹": "特殊色", "多色印花": "特殊色",
+};
+export const ALL_COLORS = Object.keys(COLOR_TAGS);
+export const COLOR_GROUPS = ["中性色", "暖色系", "冷色系", "特殊色"] as const;
 
 /**
  * 生成新衣物的唯一 ID。

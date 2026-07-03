@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
-import { loadWardrobe, loadOutfits, type OutfitRecord } from "@/lib/store";
+import { loadWardrobe, loadOutfits, type OutfitRecord, COLOR_TAGS, COLOR_GROUPS, ALL_COLORS } from "@/lib/store";
 
 const CATEGORY_COLORS = [
   "hsl(var(--primary))",
@@ -31,6 +31,13 @@ const STYLE_COLORS = [
   "hsl(170, 50%, 45%)",
   "hsl(0, 50%, 55%)",
   "hsl(142, 50%, 45%)",
+];
+
+const DETAIL_COLORS = [
+  "#2C2C2C","#E0E0E0","#9E9E9E","#F5E6D3","#C4A882",
+  "#D64545","#F4A7B9","#F5A623","#F8E71C","#8B572A",
+  "#4A90D9","#1B3A5C","#50C878","#8E44AD","#5D7A3E",
+  "#6C8EBF","#B0B0B0","#E8C547",
 ];
 
 /** 兼容旧季节值 → 新四项：夏季/春秋/冬季/一年四季 */
@@ -86,6 +93,23 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
     return Object.entries(map)
       .filter(([, v]) => v > 0)
       .map(([name, value]) => ({ name, value }));
+  }, [wardrobe]);
+
+  const colorGroupData = useMemo(() => {
+    const map: Record<string, number> = { "中性色": 0, "暖色系": 0, "冷色系": 0, "特殊色": 0 };
+    wardrobe.forEach((item) => {
+      const group = item.colorGroup || (item.color ? COLOR_TAGS[item.color] : undefined);
+      if (group && map.hasOwnProperty(group)) map[group] = (map[group] || 0) + 1;
+    });
+    return Object.entries(map).filter(([, v]) => v > 0).map(([name, value]) => ({ name, value }));
+  }, [wardrobe]);
+
+  const colorData = useMemo(() => {
+    const map: Record<string, number> = {};
+    wardrobe.forEach((item) => {
+      if (item.color) map[item.color] = (map[item.color] || 0) + 1;
+    });
+    return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, value]) => ({ name, value }));
   }, [wardrobe]);
 
   if (wardrobe.length === 0) return null;
@@ -163,6 +187,63 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
           ))}
         </div>
       </div>
+
+      {/* Color pies */}
+      {wardrobe.some(i => i.color) && (
+        <div className="col-span-2 grid grid-cols-2 gap-3">
+          {/* 色系大类占比 */}
+          <div className="glass-card p-3 flex flex-col items-center">
+            <p className="text-xs font-semibold text-foreground mb-1">色系占比</p>
+            <ResponsiveContainer width="100%" height={140}>
+              <PieChart>
+                <Pie
+                  data={colorGroupData}
+                  dataKey="value"
+                  cx="50%" cy="50%" outerRadius={50} innerRadius={20}
+                  paddingAngle={2}
+                  label={renderLabel}
+                  labelLine={false}
+                  fontSize={8}
+                >
+                  {colorGroupData.map((_, i) => (
+                    <Cell key={i} fill={["#8B7355","#E87A5D","#5B8DB8","#C4A882"][i % 4]} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="flex flex-wrap justify-center gap-1 mt-1">
+              {colorGroupData.map((d, i) => (
+                <span key={d.name} className="flex items-center gap-0.5 text-[9px] text-muted-foreground">
+                  <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: ["#8B7355","#E87A5D","#5B8DB8","#C4A882"][i % 4] }} />
+                  {d.name}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* 具体颜色占比 */}
+          <div className="glass-card p-3 flex flex-col items-center">
+            <p className="text-xs font-semibold text-foreground mb-1">颜色分布</p>
+            <ResponsiveContainer width="100%" height={140}>
+              <PieChart>
+                <Pie data={colorData} dataKey="value" cx="50%" cy="50%" outerRadius={50} innerRadius={20} paddingAngle={2} label={renderLabel} labelLine={false} fontSize={8}>
+                  {colorData.map((_, i) => (
+                    <Cell key={i} fill={DETAIL_COLORS[i % DETAIL_COLORS.length]} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="flex flex-wrap justify-center gap-1 mt-1">
+              {colorData.map((d, i) => (
+                <span key={d.name} className="flex items-center gap-0.5 text-[9px] text-muted-foreground">
+                  <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: DETAIL_COLORS[i % DETAIL_COLORS.length] }} />
+                  {d.name}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Style card */}
       <div className="glass-card p-3 flex flex-col items-center col-span-2">

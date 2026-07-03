@@ -122,20 +122,13 @@ export default function ProfilePage() {
     const topItem =
       Object.values(itemCount).sort((a, b) => b.count - a.count)[0] || null;
 
-    // 5. 最爱色系 — from top garments only (上衣/上装/T恤/衬衫 etc.)
-    const UPPER_CATS = ["上衣", "上装", "T恤", "衬衫", "卫衣", "毛衣", "外套", "大衣", "羽绒服", "夹克", "西装"];
+    // 5. 最爱色系
     const colorCount: Record<string, number> = {};
-    for (const rec of outfits) {
-      for (const item of rec.items || []) {
-        if (UPPER_CATS.includes(item.category)) {
-          const c = extractColor(item.name || "");
-          if (c) {
-            const group = COLOR_GROUPS[c] || c;
-            colorCount[group] = (colorCount[group] || 0) + 1;
-          }
-        }
+    wardrobe.forEach((item) => {
+      if (item.color) {
+        colorCount[item.color] = (colorCount[item.color] || 0) + 1;
       }
-    }
+    });
     const topColor = Object.entries(colorCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
     // 6. 本月已记录天数
@@ -149,7 +142,7 @@ export default function ProfilePage() {
     const monthDayCount = monthDays.size;
 
     return { totalOutfits, uniqueDays, sceneCount, topItem, topColor, monthDayCount };
-  }, [outfits]);
+  }, [outfits, wardrobe]);
 
   const refreshProfile = useCallback(async () => {
     const cloud = await loadProfileSynced();
