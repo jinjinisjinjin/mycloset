@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare } from "lucide-react";
 import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
 import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
@@ -20,6 +20,7 @@ export default function OutfitCalendar() {
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<FavoriteRecord[]>([]);
   const [outfits, setOutfits] = useState<OutfitRecord[]>([]);
+  const quickCanvasRef = useRef<HTMLDivElement>(null);
 
   // ── Quick Add Modal ──
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -37,7 +38,7 @@ export default function OutfitCalendar() {
     if (quickAddItems.length === 0) return;
     setQuickAddSaving(true);
     try {
-      const thumb = await generateOutfitThumbnail();
+      const thumb = await generateOutfitThumbnail(quickCanvasRef.current);
       const r: OutfitRecord = {
         date: quickAddDate,
         items: [...quickAddItems],
@@ -519,7 +520,7 @@ export default function OutfitCalendar() {
 
             {/* Canvas */}
             <div className="flex-1 overflow-y-auto" style={{ minHeight: 0 }}>
-              <div className="p-3">
+              <div className="p-3" ref={quickCanvasRef}>
                 <OutfitCanvas items={quickAddItems} onItemClick={item => setQuickAddItems(prev => prev.filter(i => i.id !== item.id))} />
               </div>
 
