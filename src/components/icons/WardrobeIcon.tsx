@@ -26,7 +26,7 @@ export default function WardrobeIcon({
       {/* 衣柜主体 */}
       <rect x="4" y="1" width="18" height="19" rx="1" />
       {/* 中缝 */}
-      <line x1="13" y1="8" x2="13" y2="20" />
+      <line x1="13" y1="1" x2="13" y2="20" />
       {/* 左把手 */}
       <line x1="9.5" y1="11" x2="9.5" y2="14" />
       <line x1="8.5" y1="12.5" x2="10.5" y2="12.5" />
