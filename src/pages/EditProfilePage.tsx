@@ -134,6 +134,17 @@ export default function EditProfilePage() {
     try {
       await saveProfileSynced(updated);
       setProfileState(updated);
+      // 同步更新原始值，使 dirty 归零
+      originalName.current = updated.name;
+      originalBio.current = updated.bio;
+      originalGender.current = updated.gender;
+      originalHeight.current = updated.height;
+      originalWeight.current = updated.weight;
+      originalBodyType.current = updated.bodyType;
+      originalShoulder.current = updated.shoulder;
+      originalBust.current = updated.bust;
+      originalWaist.current = updated.waist;
+      originalHip.current = updated.hip;
       console.log("[编辑资料] 保存完成");
       toast({ title: "资料已保存" });
     } catch (err: any) {
