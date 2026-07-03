@@ -46,7 +46,7 @@ export default function Wardrobe() {
   const [newImage, setNewImage] = useState("");
   const [newSize, setNewSize] = useState<string[]>([]);
   const [newMaterial, setNewMaterial] = useState<string[]>([]);
-  const [newSeason, setNewSeason] = useState<string[]>([]);
+  const [newSeason, setNewSeason] = useState("");
   const [newScene, setNewScene] = useState<string[]>([]);
   const [newPurchaseDate, setNewPurchaseDate] = useState("");
   // 自定义选项输入
@@ -174,7 +174,7 @@ export default function Wardrobe() {
 
   const toggleSize = (s: string) => setNewSize(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
   const toggleMaterial = (m: string) => setNewMaterial(prev => prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m]);
-  const toggleSeason = (s: string) => setNewSeason(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+  const toggleSeason = (s: string) => setNewSeason(prev => prev === s ? "" : s);
   const toggleScene = (s: string) => setNewScene(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
 
   const readFiles = (files: File[]) => {
@@ -579,7 +579,7 @@ export default function Wardrobe() {
       notes: newNotes || undefined,
       size: newSize.length > 0 ? newSize.join("、") : undefined,
       material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
-      season: newSeason.length > 0 ? newSeason.join("、") : undefined,
+      season: newSeason || undefined,
       scene: newScene.length > 0 ? newScene.join("、") : undefined,
       purchaseDate: newPurchaseDate || undefined,
       tempRange: [10, 28], addedAt: new Date().toISOString(),
@@ -702,7 +702,7 @@ export default function Wardrobe() {
       addedAt: new Date().toISOString(),
       size: newSize.length > 0 ? newSize.join("、") : undefined,
       material: newMaterial.length > 0 ? newMaterial.join("、") : undefined,
-      season: newSeason.length > 0 ? newSeason.join("、") : undefined,
+      season: newSeason || undefined,
       scene: newScene.length > 0 ? newScene.join("、") : undefined,
       purchaseDate: newPurchaseDate || undefined,
     };
@@ -1114,12 +1114,12 @@ export default function Wardrobe() {
             <div>
               <span className="text-[11px] text-muted-foreground mb-1 block">季节</span>
               <div className="flex flex-wrap gap-1">
-                {["春", "夏", "秋", "冬", "春秋"].map(s => (
+                {["夏季", "春秋", "冬季", "一年四季"].map(s => (
                   <button
                     key={s}
                     onClick={() => toggleSeason(s)}
                     className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
-                      newSeason.includes(s) ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
+                      newSeason === s ? "bg-muted text-foreground/70" : "bg-muted/20 text-muted-foreground/60"
                     }`}
                   >{s}</button>
                 ))}

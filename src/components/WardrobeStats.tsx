@@ -16,9 +16,10 @@ const CATEGORY_COLORS = [
 ];
 
 const SEASON_COLORS = [
-  "hsl(142, 50%, 50%)",
-  "hsl(24, 80%, 55%)",
+  "hsl(40, 80%, 55%)",
+  "hsl(142, 50%, 45%)",
   "hsl(210, 60%, 50%)",
+  "hsl(340, 60%, 55%)",
 ];
 
 const STYLE_COLORS = [
@@ -32,13 +33,14 @@ const STYLE_COLORS = [
   "hsl(142, 50%, 45%)",
 ];
 
-// Map store categories to season buckets
-function toSeason(tempRange: [number, number] | undefined): string {
-  if (!tempRange || tempRange.length < 2) return "春秋";
-  const avg = (tempRange[0] + tempRange[1]) / 2;
-  if (avg >= 25) return "夏季";
-  if (avg <= 10) return "冬季";
-  return "春秋";
+/** 兼容旧季节值 → 新四项：夏季/春秋/冬季/一年四季 */
+function normalizeSeason(raw: string): string {
+  if (!raw) return "";
+  const s = raw.trim();
+  if (s === "春" || s === "秋" || s === "春天" || s === "秋天") return "春秋";
+  if (s === "夏" || s === "夏天") return "夏季";
+  if (s === "冬" || s === "冬天") return "冬季";
+  return s;
 }
 
 /** 从穿搭记录中统计场景/风格频次 */
@@ -75,9 +77,10 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
   }, [wardrobe]);
 
   const seasonData = useMemo(() => {
-    const map: Record<string, number> = { "春秋": 0, "夏季": 0, "冬季": 0 };
+    const map: Record<string, number> = { "夏季": 0, "春秋": 0, "冬季": 0, "一年四季": 0 };
     wardrobe.forEach((item) => {
-      const s = toSeason(item.tempRange);
+      const s = normalizeSeason(item.season || "");
+      if (!s || !map.hasOwnProperty(s)) return;
       map[s] = (map[s] || 0) + 1;
     });
     return Object.entries(map)
@@ -161,12 +164,11 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
         </div>
       </div>
 
-      {/* Style card — 最常穿风格 */}
+      {/* Style card */}
       <div className="glass-card p-3 flex flex-col items-center col-span-2">
         <p className="text-xs font-semibold text-foreground mb-2">风格偏好</p>
         {topStyle ? (
           <div className="flex items-center gap-4 w-full justify-center">
-            {/* Highlight: top style */}
             <div className="flex flex-col items-center">
               <span className="text-2xl font-bold text-primary">
                 {topStyle[0]}
@@ -175,7 +177,6 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
                 {((topStyle[1] / styleResult.total) * 100).toFixed(0)}%
               </span>
             </div>
-            {/* Mini pie for remaining */}
             {stylePieData.length > 1 && (
               <ResponsiveContainer width="140" height={100}>
                 <PieChart>
@@ -195,7 +196,6 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
                 </PieChart>
               </ResponsiveContainer>
             )}
-            {/* Legend */}
             {stylePieData.length > 1 && (
               <div className="flex flex-col gap-0.5">
                 {stylePieData.slice(0, 5).map((d, i) => (

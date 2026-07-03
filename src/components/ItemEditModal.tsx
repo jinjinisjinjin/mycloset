@@ -13,7 +13,7 @@ interface Props {
 }
 
 const SIZE_OPTIONS = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"];
-const SEASON_OPTIONS = ["春", "夏", "秋", "冬", "春秋"];
+const SEASON_OPTIONS = ["夏季", "春秋", "冬季", "一年四季"];
 
 export default function ItemEditModal({ item, onSave, onClose }: Props) {
   const { settings } = useApp();
@@ -26,7 +26,7 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
 
   const [size, setSize] = useState<string[]>(item.size ? item.size.split("、") : []);
   const [material, setMaterial] = useState<string[]>(item.material ? item.material.split("、") : []);
-  const [season, setSeason] = useState<string[]>(item.season ? item.season.split("、") : []);
+  const [season, setSeason] = useState(item.season || "");
   const [scene, setScene] = useState<string[]>(item.scene ? item.scene.split("、") : []);
   const [purchaseDate, setPurchaseDate] = useState(item.purchaseDate || "");
 
@@ -62,7 +62,7 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
       purchaseLink: link || undefined,
       size: size.length > 0 ? size.join("、") : undefined,
       material: material.length > 0 ? material.join("、") : undefined,
-      season: season.length > 0 ? season.join("、") : undefined,
+      season: season || undefined,
       scene: scene.length > 0 ? scene.join("、") : undefined,
       purchaseDate: purchaseDate || undefined,
     };
@@ -226,9 +226,9 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
               {SEASON_OPTIONS.map(s => (
                 <button
                   key={s}
-                  onClick={() => toggle(season, setSeason, s)}
+                  onClick={() => setSeason(prev => prev === s ? "" : s)}
                   className={`rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors ${
-                    season.includes(s) ? "bg-muted text-foreground" : "bg-muted/20 text-muted-foreground"
+                    season === s ? "bg-muted text-foreground" : "bg-muted/20 text-muted-foreground"
                   }`}
                 >{s}</button>
               ))}
