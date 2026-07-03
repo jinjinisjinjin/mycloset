@@ -26,12 +26,11 @@ export default function BottomNav() {
             <button
               key={tab.path}
               onClick={() => navigate(tab.path)}
-              className={`flex flex-col items-center gap-0.5 px-1 py-1 transition-colors ${
+              className={`flex flex-col items-center justify-center px-1 py-1.5 transition-colors ${
                 active ? "tab-active" : "tab-inactive"
               }`}
             >
               <Icon size={tab.size || 22} strokeWidth={active ? 2.5 : 1.8} />
-              <span className="text-[11px] font-medium">{tab.label}</span>
             </button>
           );
         })}

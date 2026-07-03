@@ -1,4 +1,4 @@
-import { ChevronLeft, Shirt, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 export default function AboutPage() {
@@ -16,10 +16,10 @@ export default function AboutPage() {
 
       {/* Logo & intro */}
       <div className="flex flex-col items-center gap-3 py-8">
-        <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center shadow-md">
-          <Shirt size={28} className="text-white" />
+        <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-md">
+          <img src="/logo.png" alt="穿什么呀" className="w-full h-full object-cover object-center" />
         </div>
-        <h2 className="text-base font-semibold text-foreground">衣橱App</h2>
+        <h2 className="text-base font-semibold text-foreground">穿什么呀</h2>
         <p className="text-xs text-muted-foreground">我的智能穿搭助手</p>
       </div>
 

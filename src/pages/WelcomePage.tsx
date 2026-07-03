@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { Shirt, Phone } from "lucide-react";
+import { Phone } from "lucide-react";
 
 export default function WelcomePage() {
   const navigate = useNavigate();
@@ -7,10 +7,10 @@ export default function WelcomePage() {
   return (
     <div className="min-h-[75vh] px-6 bg-[#F7F7F7] flex flex-col items-center justify-center gap-6">
       {/* Logo */}
-      <div className="w-20 h-20 rounded-2xl bg-primary flex items-center justify-center shadow-lg mb-2">
-        <Shirt size={38} className="text-white" />
+      <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-lg mb-2">
+        <img src="/logo.png" alt="穿什么呀" className="w-full h-full object-cover object-center" />
       </div>
-      <h1 className="text-xl font-semibold text-foreground">穿什么呀·穿搭日记</h1>
+      <h1 className="text-xl font-semibold text-foreground">穿什么呀</h1>
       <p className="text-sm text-muted-foreground -mt-2">根据天气推荐穿搭</p>
 
       <div className="w-full max-w-sm space-y-3 pt-12">
