@@ -207,6 +207,12 @@ export async function generateOutfitThumbnail(
     return "";
   }
 
+  // 截图前统计
+  const itemCount = el.querySelectorAll<HTMLElement>('[data-outfit-item]').length || el.children.length;
+  const imgCount = el.querySelectorAll<HTMLImageElement>("img").length;
+  const rect = el.getBoundingClientRect();
+  console.log(`[缩略图] 生成模式：截图，画布尺寸：${Math.round(rect.width)}×${Math.round(rect.height)}，衣物数量：${itemCount}，图片数量：${imgCount}`);
+
   // 1. 等待所有图片加载完成（移动端关键 — 图片异步加载可能导致截图空白）
   await waitForAllImages(el);
 

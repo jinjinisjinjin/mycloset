@@ -200,7 +200,14 @@ export default function OutfitCalendar() {
                 {outfit && outfit.items.length > 0 ? (
                   <div className="w-10 h-10 mt-0.5 rounded-xl overflow-hidden bg-background flex items-center justify-center">
                     {outfit.thumbnail ? (
-                      <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover" />
+                      <img src={outfit.thumbnail} alt="" className="w-full h-full object-cover"
+                        onError={(e) => {
+                          console.warn("[CalendarThumb] 加载失败, date:", ds, "url:", (outfit.thumbnail||"").slice(0,80));
+                          // 替换为占位文字
+                          const p = e.currentTarget.parentElement;
+                          if (p) { p.innerHTML = '<span class="text-[9px] text-amber-500">失效</span>'; }
+                        }}
+                      />
                     ) : (
                       <span className="text-[9px] text-neutral-400">服饰</span>
                     )}

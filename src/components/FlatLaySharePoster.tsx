@@ -120,21 +120,25 @@ export default function FlatLaySharePoster({
       const tryGenerate = async () => {
         if (cancelled) return;
         attempts++;
-        console.log("[SharePoster] 开始检测画布就绪 (第" + attempts + "次)");
+        console.log("[SharePoster] 第" + attempts + "次尝试");
 
         // 等待 DOM 渲染
         await new Promise(r => setTimeout(r, 600));
         if (cancelled) return;
 
-        // 检查画布中图片是否就绪
+        // 检查画布是否就绪
         const imgs = posterRef.current?.querySelectorAll?.("img");
-        if (imgs && imgs.length > 0) {
-          const allDone = Array.from(imgs).every(i => i.complete && i.naturalWidth > 0);
-          if (!allDone && attempts < maxAttempts) {
-            console.log("[SharePoster] 图片未就绪，500ms 后重试");
-            setTimeout(tryGenerate, 500);
-            return;
-          }
+        const items = posterRef.current?.querySelectorAll?.("[data-outfit-item]") || [];
+        const itemCount = items.length || posterRef.current?.children.length || 0;
+        const imgCount = imgs?.length || 0;
+        const imgReady = !imgs || imgs.length === 0 ? true : Array.from(imgs).every(i => i.complete && i.naturalWidth > 0);
+        const ready = itemCount > 0 && imgReady;
+        console.log("[SharePoster] 画布就绪：" + (ready ? "是" : "否") + "，衣物数量：" + itemCount + "，图片就绪：" + imgReady);
+
+        if (!ready && attempts < maxAttempts) {
+          console.log("[SharePoster] 未就绪，500ms 后重试");
+          setTimeout(tryGenerate, 500);
+          return;
         }
 
         console.log("[SharePoster] 画布就绪，开始截图");
