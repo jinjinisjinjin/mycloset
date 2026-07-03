@@ -131,6 +131,14 @@ export default function ProfilePage() {
     });
     const topColor = Object.entries(colorCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
+    // 5.5 最爱风格
+    const styleCount: Record<string, number> = {};
+    outfits.forEach((o) => {
+      const s = o.style?.trim();
+      if (s) styleCount[s] = (styleCount[s] || 0) + 1;
+    });
+    const topStyle = Object.entries(styleCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
     // 6. 本月已记录天数
     const now = new Date();
     const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -141,7 +149,7 @@ export default function ProfilePage() {
     );
     const monthDayCount = monthDays.size;
 
-    return { totalOutfits, uniqueDays, sceneCount, topItem, topColor, monthDayCount };
+    return { totalOutfits, uniqueDays, sceneCount, topItem, topColor, topStyle, monthDayCount };
   }, [outfits, wardrobe]);
 
   const refreshProfile = useCallback(async () => {
@@ -347,6 +355,13 @@ export default function ProfilePage() {
           </div>
           <div className="flex items-center gap-2 text-sm">
             <Sparkles size={14} className="text-primary shrink-0" />
+            <span className="text-muted-foreground">最爱风格</span>
+            <span className="text-foreground font-medium ml-auto">
+              {stats.topStyle || "暂无数据"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <CalendarDays size={14} className="text-primary shrink-0" />
             <span className="text-muted-foreground">本月已记录</span>
             <span className="text-foreground font-medium ml-auto">
               {stats.monthDayCount > 0 ? `${stats.monthDayCount}天` : "本月暂无记录"}
