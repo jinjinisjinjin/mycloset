@@ -7,6 +7,7 @@ import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import WardrobeStats from "@/components/WardrobeStats";
 import CachedImage from "@/components/CachedImage";
+import { toast } from "@/hooks/use-toast";
 
 const THUMB_GRADIENT = "bg-gradient-to-b from-white via-neutral-50 to-neutral-100";
 
@@ -78,10 +79,16 @@ export default function OutfitCalendar() {
     return outfits.find((o) => o.date === dateStr);
   };
 
-  const handleDeleteOutfit = (date: string) => {
-    const updated = outfits.filter(o => o.date !== date);
-    setOutfits(updated);
-    saveOutfitsCloud(updated).then(() => {}).catch(() => {});
+  const handleDeleteOutfit = async (date: string) => {
+    try {
+      const updated = outfits.filter(o => o.date !== date);
+      // 先尝试同步云端，成功再更新本地
+      await saveOutfitsCloud(updated);
+      setOutfits(updated);
+      setSelectedRecord(null);
+    } catch {
+      toast({ title: "删除失败，请重试", variant: "destructive" });
+    }
   };
 
   const handleDeleteFavorite = (favoritedAt: string) => {
