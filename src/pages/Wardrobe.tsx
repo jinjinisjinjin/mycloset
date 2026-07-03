@@ -730,7 +730,7 @@ export default function Wardrobe() {
   };
 
   const resetForm = () => {
-    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewLink(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setBatchClassifyMode(false); setShowAdd(false);
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setBatchClassifyMode(false); setShowAdd(false);
   };
 
   const handleDelete = (id: string) => { setShowDeleteConfirm(id); };
