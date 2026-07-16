@@ -7,7 +7,7 @@ import { toast } from "@/hooks/use-toast";
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { login, verify, loading } = useAuth();
+  const { login, verify, loading, loginWithWechat } = useAuth();
 
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -17,6 +17,7 @@ export default function LoginPage() {
   const [verifying, setVerifying] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
+  const [wechatLoading, setWechatLoading] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [showAccountDropdown, setShowAccountDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -89,7 +90,7 @@ export default function LoginPage() {
     if (result.ok) {
       setCodeSent(true);
       setCountdown(60);
-      toast({ title: "验证码已发送（测试期固定 123456）" });
+      toast({ title: "验证码已发送，请查收短信" });
     } else {
       setError(result.error || "发送失败，请重试");
     }
@@ -107,6 +108,21 @@ export default function LoginPage() {
       navigate("/profile", { replace: true });
     } else {
       setError(result.error || "验证码错误，请重新输入");
+    }
+  };
+
+  const handleWechatLogin = async () => {
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
+    setError("");
+    setWechatLoading(true);
+    const result = await loginWithWechat();
+    setWechatLoading(false);
+    // 成功时会跳转到微信授权页，这里不处理导航；失败才提示
+    if (!result.ok) {
+      setError(result.error || "微信登录失败，请重试");
     }
   };
 
@@ -247,6 +263,25 @@ export default function LoginPage() {
       {error && (
         <p className="text-xs text-red-400 text-center mb-3">{error}</p>
       )}
+
+      {/* WeChat login */}
+      <div className="flex items-center gap-3 my-4">
+        <div className="flex-1 h-px bg-neutral-200" />
+        <span className="text-xs text-muted-foreground">其他登录方式</span>
+        <div className="flex-1 h-px bg-neutral-200" />
+      </div>
+
+      <button
+        onClick={handleWechatLogin}
+        disabled={!agreed || wechatLoading}
+        className={`w-full h-12 rounded-xl text-sm font-medium mb-3 flex items-center justify-center gap-2 transition-colors ${
+          agreed && !wechatLoading
+            ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
+            : "bg-neutral-200 text-muted-foreground"
+        }`}
+      >
+        {wechatLoading ? "跳转中..." : "微信登录"}
+      </button>
 
       {/* Agreement */}
       <label className="flex items-center gap-2 cursor-pointer">

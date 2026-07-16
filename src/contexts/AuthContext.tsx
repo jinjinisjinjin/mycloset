@@ -16,6 +16,7 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (phone: string) => Promise<{ ok: boolean; error?: string }>;
   verify: (phone: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  loginWithWechat: () => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refresh: () => void;
 }
@@ -30,34 +31,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     phone: null,
   });
 
-  const refresh = useCallback(() => {
-    sb.auth.getSession().then(({ data }) => {
-      setState({
-        user: data.session?.user ?? null,
-        session: data.session ?? null,
-        loading: false,
-        phone: data.session?.user?.phone ?? null,
-      });
-      if (data.session?.user?.phone) {
-        const phone = data.session.user.phone;
-        setActiveProfileId(phone);
-        syncProfileOnLogin(phone).catch(() => {});
-      }
+  // 微信用户首次登录：用 user_metadata 的昵称/头像建一条云端 profiles（user_id = auth.uid()）
+  async function ensureWechatProfile(user: User) {
+    try {
+      const meta = (user.user_metadata || {}) as Record<string, any>;
+      const name = meta.name || meta.nickname || "微信用户";
+      const avatarUrl = meta.avatar_url || meta.headimgurl || "";
+      const { error } = await sb.from("profiles").upsert(
+        { user_id: user.id, name, avatar_url: avatarUrl },
+        { onConflict: "user_id" },
+      );
+      if (error) console.warn("[wechat] 资料同步失败:", error.message);
+    } catch (e: any) {
+      console.warn("[wechat] 资料同步异常:", e?.message || e);
+    }
+  }
+
+  // 统一处理登录态：手机号用户用手机号做 profile key，微信用户用 auth.uid()（UUID）
+  const applySession = useCallback((session: Session | null) => {
+    const u = session?.user ?? null;
+    const key = u?.phone ?? u?.id ?? null;
+    setState({
+      user: u,
+      session,
+      loading: false,
+      phone: u?.phone ?? null,
     });
+    if (key) {
+      setActiveProfileId(key);
+      if (!u?.phone && u) ensureWechatProfile(u).catch(() => {});
+      syncProfileOnLogin(key).catch(() => {});
+    }
   }, []);
+
+  const refresh = useCallback(() => {
+    sb.auth.getSession().then(({ data }) => applySession(data.session ?? null));
+  }, [applySession]);
 
   useEffect(() => {
     refresh();
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
-      setState({
-        user: session?.user ?? null,
-        session: session ?? null,
-        loading: false,
-        phone: session?.user?.phone ?? null,
-      });
+      applySession(session);
     });
     return () => sub.subscription.unsubscribe();
-  }, [refresh]);
+  }, [refresh, applySession]);
 
   // 发送验证码
   const login = async (phone: string): Promise<{ ok: boolean; error?: string }> => {
@@ -100,6 +117,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // 微信登录（OAuth 跳转到微信扫码页，回调后由 detectSessionInUrl 自动建立会话）
+  const loginWithWechat = async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const { error } = await sb.auth.signInWithOAuth({
+        // supabase-js 该版本的 Provider 类型未列 "wechat"，但运行时后台配好即可用
+        provider: "wechat" as any,
+        options: { redirectTo: `${window.location.origin}/profile` },
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e.message || "微信登录失败" };
+    }
+  };
+
   const logout = async () => {
     try { localStorage.removeItem(AUTH_CACHE_KEY); } catch { /* ignore */ }
     setActiveProfileId('default'); // Reset to default profile when logged out
@@ -113,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ ...state, login, verify, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, login, verify, loginWithWechat, logout, refresh }}>
       {children}
     </AuthCtx.Provider>
   );

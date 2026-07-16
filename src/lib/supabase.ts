@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { safeSetItem } from "@/lib/storageGuard";
 
 // 替换为你的 Supabase 项目 URL 和 anon key
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://reuwxtgthqnmjagmhrqa.supabase.co";
@@ -8,7 +9,8 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: false,
+    // 必须开启：微信等 OAuth 登录跳回时，客户端要从 URL 里解析登录态
+    detectSessionInUrl: true,
   },
 });
 
