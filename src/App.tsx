@@ -34,21 +34,24 @@ const AppContent = () => {
 
   return (
   <>
-    <Routes>
-      <Route path="/" element={<WelcomePage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/wardrobe" element={<Wardrobe />} />
-      <Route path="/today" element={<TodayOutfit />} />
-      <Route path="/calendar" element={<OutfitCalendar />} />
-      <Route path="/profile" element={<ProfilePage />} />
-      <Route path="/profile/edit" element={<EditProfilePage />} />
-      <Route path="/profile/style" element={<StylePrefPage />} />
-      <Route path="/profile/about" element={<AboutPage />} />
-      <Route path="/settings" element={<AccountSettingsPage />} />
-      <Route path="/privacy" element={<PrivacyPolicyPage />} />
-      <Route path="/terms" element={<TermsPage />} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
+    <ScrollRestoration />
+    <ErrorBoundary>
+      <Routes>
+        <Route path="/" element={<WelcomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/wardrobe" element={<Wardrobe />} />
+        <Route path="/today" element={<TodayOutfit />} />
+        <Route path="/calendar" element={<OutfitCalendar />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/profile/edit" element={<EditProfilePage />} />
+        <Route path="/profile/style" element={<StylePrefPage />} />
+        <Route path="/profile/about" element={<AboutPage />} />
+        <Route path="/settings" element={<AccountSettingsPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </ErrorBoundary>
     <BottomNav />
   </>
   );
