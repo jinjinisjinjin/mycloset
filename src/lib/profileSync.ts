@@ -2,14 +2,13 @@
  * Profile cloud sync — Supabase profiles table + localStorage fallback + backup.
  */
 
-import { sb, AUTH_TEST_MODE } from "@/lib/supabase";
+import { sb } from "@/lib/supabase";
 import { safeSetItem } from "@/lib/storageGuard";
 import { type UserProfile, loadProfiles, saveProfiles, loadSettings } from "@/lib/store";
 
 const BACKUP_KEY = "sk_pro…ckup";
 
 async function isLoggedIn(): Promise<boolean> {
-  if (AUTH_TEST_MODE) return true;
   try { const { data } = await sb.auth.getSession(); return !!data.session; }
   catch { return false; }
 }

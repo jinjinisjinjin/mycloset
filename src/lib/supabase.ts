@@ -12,10 +12,6 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   },
 });
 
-// 测试模式标志：上线前改为 false
-export const AUTH_TEST_MODE = false;
-export const TEST_VERIFICATION_CODE = "123456";
-
 export function maskPhone(phone: string): string {
   if (!phone || phone.length < 7) return phone;
   return phone.slice(0, 3) + "****" + phone.slice(-4);

@@ -1,4 +1,4 @@
-import { sb, TABLES, AUTH_TEST_MODE } from "@/lib/supabase";
+import { sb, TABLES } from "@/lib/supabase";
 import {
   loadWardrobe, saveWardrobe as saveLocalWardrobe, ClothingItem,
   loadOutfits, saveOutfits as saveLocalOutfits, OutfitRecord,
@@ -62,18 +62,15 @@ export async function uploadAvatar(base64DataUrl: string, userId: string): Promi
     return "";
   }
 
-  // 测试模式：跳过 Auth session 检查，直接上传
-  if (!AUTH_TEST_MODE) {
-    try {
-      const { data: session } = await sb.auth.getSession();
-      if (!session?.session) {
-        console.warn("[头像上传] 未登录，无法上传到 Storage");
-        return "";
-      }
-    } catch (e: any) {
-      console.error("[头像上传] 获取 session 失败:", e?.message || e);
+  try {
+    const { data: session } = await sb.auth.getSession();
+    if (!session?.session) {
+      console.warn("[头像上传] 未登录，无法上传到 Storage");
       return "";
     }
+  } catch (e: any) {
+    console.error("[头像上传] 获取 session 失败:", e?.message || e);
+    return "";
   }
 
   const match = base64DataUrl.match(/^data:(.*?);base64,(.*)$/);
