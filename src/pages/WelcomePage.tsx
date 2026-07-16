@@ -17,13 +17,20 @@ export default function WelcomePage() {
   const navigate = useNavigate();
   const { loginWithWechat } = useAuth();
   const [wechatLoading, setWechatLoading] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [error, setError] = useState("");
 
   const handleWechatLogin = async () => {
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
+    setError("");
     setWechatLoading(true);
     const result = await loginWithWechat();
     setWechatLoading(false);
     if (!result.ok) {
-      alert(result.error || "微信登录失败，请重试");
+      setError(result.error || "微信登录失败，请重试");
     }
   };
 
@@ -47,9 +54,11 @@ export default function WelcomePage() {
 
         <button
           onClick={handleWechatLogin}
-          disabled={wechatLoading}
-          className={`w-full h-12 rounded-xl bg-[#07C160] text-white text-sm font-medium flex items-center justify-center gap-2 shadow-sm hover:bg-[#06AD56] transition-colors ${
-            wechatLoading ? "opacity-70 cursor-not-allowed" : ""
+          disabled={!agreed || wechatLoading}
+          className={`w-full h-12 rounded-xl text-sm font-medium flex items-center justify-center gap-2 shadow-sm transition-colors ${
+            agreed && !wechatLoading
+              ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
+              : "bg-neutral-200 text-muted-foreground cursor-not-allowed"
           }`}
         >
           {wechatLoading ? "跳转中..." : (<><WechatIcon />微信登录</>)}
@@ -62,6 +71,27 @@ export default function WelcomePage() {
           先随便看看
         </button>
       </div>
+
+      {/* Error */}
+      {error && (
+        <p className="-mt-2 mb-2 text-xs text-red-400 text-center">{error}</p>
+      )}
+
+      {/* Agreement */}
+      <label className="flex items-center gap-2 cursor-pointer -mt-2">
+        <input
+          type="checkbox"
+          checked={agreed}
+          onChange={(e) => { setAgreed(e.target.checked); if (e.target.checked) setError(""); }}
+          className="w-4 h-4 accent-primary rounded"
+        />
+        <span className="text-xs text-muted-foreground">
+          我已阅读并同意
+          <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
+          和
+          <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
+        </span>
+      </label>
     </div>
   );
 }
