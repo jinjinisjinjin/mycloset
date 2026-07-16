@@ -76,41 +76,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, [refresh, applySession]);
 
-  // 发送验证码
+  // 发送验证码（走自建阿里云短信通道，不经 Supabase 原生 OTP）
   const login = async (phone: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const { error } = await sb.auth.signInWithOtp({
-        phone,
-        options: { shouldCreateUser: true },
+      const full = phone.startsWith("+") ? phone : `+86${phone}`;
+      const { data, error } = await sb.functions.invoke("send-sms-code", {
+        body: { phone: full },
       });
       if (error) return { ok: false, error: error.message };
-      setState((prev) => ({ ...prev, phone }));
+      if (!data?.ok) return { ok: false, error: data?.error || "发送失败" };
+      setState((prev) => ({ ...prev, phone: full }));
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: e.message || "发送失败" };
     }
   };
 
-  // 验证
+  // 验证（走自建阿里云短信通道：用 code 换取 Supabase 登录态）
   const verify = async (phone: string, code: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const { data, error } = await sb.auth.verifyOtp({
-        phone,
-        token: code,
-        type: "sms",
+      const full = phone.startsWith("+") ? phone : `+86${phone}`;
+      const { data, error } = await sb.functions.invoke("verify-sms-code", {
+        body: { phone: full, code },
       });
       if (error) return { ok: false, error: error.message };
+      if (!data?.access_token) return { ok: false, error: data?.error || "验证失败" };
 
-      setState({
-        user: data.user ?? null,
-        session: data.session ?? null,
-        loading: false,
-        phone: data.user?.phone ?? phone,
+      const { error: setErr } = await sb.auth.setSession({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
       });
-      const realPhone = data.user?.phone ?? phone;
-      saveAccount(realPhone);
-      setActiveProfileId(realPhone);
-      syncProfileOnLogin(realPhone).catch(() => {});
+      if (setErr) return { ok: false, error: setErr.message };
+
+      // 记录本地账号；登录态同步交给 onAuthStateChange → applySession
+      saveAccount(full);
+      await refresh();
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: e.message || "验证失败" };

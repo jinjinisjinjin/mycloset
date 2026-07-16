@@ -1,0 +1,189 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+// ── 工具：手机号归一化（+86 或 11位 → +8613800138000）──
+function normalizePhone(input: string): string | null {
+  if (!input) return null;
+  const p = input.trim();
+  if (p.startsWith("+")) {
+    return /^\+86\d{11}$/.test(p) ? p : null;
+  }
+  return /^1\d{10}$/.test(p) ? `+86${p}` : null;
+}
+
+// ── 工具：SHA-256 hex（验证码哈希存储，不存明文）──
+async function sha256Hex(s: string): Promise<string> {
+  const data = new TextEncoder().encode(s);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// ── 工具：RFC3986 percent-encode（阿里云 RPC 签名用）──
+function percentEncode(str: string): string {
+  return encodeURIComponent(str)
+    .replace(/\+/g, "%20")
+    .replace(/\*/g, "%2A")
+    .replace(/%7E/g, "~");
+}
+
+// ── 工具：HMAC-SHA1 → base64（Deno WebCrypto）──
+async function hmacSha1(key: string, data: string): Promise<string> {
+  const enc = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(key),
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, enc.encode(data));
+  return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+
+// ── 阿里云短信 RPC 签名 ──
+async function signAliyun(
+  params: Record<string, string>,
+  accessKeySecret: string,
+): Promise<string> {
+  const keys = Object.keys(params).sort();
+  const canonical = keys
+    .map((k) => `${percentEncode(k)}=${percentEncode(params[k])}`)
+    .join("&");
+  const stringToSign = `GET&${percentEncode("/")}&${percentEncode(canonical)}`;
+  return await hmacSha1(`${accessKeySecret}&`, stringToSign);
+}
+
+// ── 调用阿里云 SendSms ──
+async function sendAliyunSms(
+  phoneE164: string,
+  code: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const accessKeyId = Deno.env.get("ALIYUN_ACCESS_KEY_ID");
+  const accessKeySecret = Deno.env.get("ALIYUN_ACCESS_KEY_SECRET");
+  const signName = Deno.env.get("ALIYUN_SMS_SIGN_NAME");
+  const templateCode = Deno.env.get("ALIYUN_SMS_TEMPLATE_CODE");
+  if (!accessKeyId || !accessKeySecret || !signName || !templateCode) {
+    return { ok: false, error: "阿里云短信未配置（缺少 AccessKey/签名/模板）" };
+  }
+  // 阿里云国内短信 PhoneNumbers 传 11 位即可
+  const phoneNumber = phoneE164.replace(/^\+86/, "");
+
+  const params: Record<string, string> = {
+    AccessKeyId: accessKeyId,
+    Action: "SendSms",
+    Format: "JSON",
+    PhoneNumbers: phoneNumber,
+    RegionId: "cn-hangzhou",
+    SignName,
+    SignatureMethod: "HMAC-SHA1",
+    SignatureNonce: crypto.randomUUID(),
+    SignatureVersion: "1.0",
+    TemplateCode,
+    TemplateParam: JSON.stringify({ code }),
+    Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    Version: "2017-05-25",
+  };
+
+  try {
+    const signature = await signAliyun(params, accessKeySecret);
+    params.Signature = signature;
+    const query = Object.keys(params)
+      .sort()
+      .map((k) => `${percentEncode(k)}=${percentEncode(params[k])}`)
+      .join("&");
+    const url = `https://dysmsapi.aliyuncs.com/?${query}`;
+    const resp = await fetch(url, { method: "GET" });
+    const data = await resp.json();
+    if (data.Code !== "OK") {
+      console.error("Aliyun SendSms error:", data.Code, data.Message);
+      return { ok: false, error: `短信发送失败（${data.Code}）` };
+    }
+    return { ok: true };
+  } catch (e) {
+    console.error("Aliyun SendSms request failed:", e);
+    return { ok: false, error: "短信网关请求异常" };
+  }
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+  try {
+    const { phone } = await req.json();
+    const normalized = normalizePhone(phone);
+    if (!normalized) {
+      return new Response(JSON.stringify({ ok: false, error: "手机号格式不正确" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    // 频率限制：同号码 60 秒内不重复下发
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const { data: recent } = await supabase
+      .from("sms_verification_codes")
+      .select("id")
+      .eq("phone", normalized)
+      .gte("created_at", since)
+      .limit(1);
+    if (recent && recent.length > 0) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "发送过于频繁，请 60 秒后再试" }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    // 生成 6 位验证码
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = await sha256Hex(code);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+    // 存库（哈希存储）
+    const { error: insertError } = await supabase.from("sms_verification_codes").insert({
+      phone: normalized,
+      code_hash: codeHash,
+      expires_at: expiresAt,
+    });
+    if (insertError) {
+      console.error("Insert sms code error:", insertError);
+      return new Response(
+        JSON.stringify({ ok: false, error: "系统繁忙，请稍后重试" }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    // 调阿里云下发
+    const sendResult = await sendAliyunSms(normalized, code);
+    if (!sendResult.ok) {
+      return new Response(
+        JSON.stringify({ ok: false, error: sendResult.error || "短信发送失败" }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    console.error("send-sms-code error:", e);
+    return new Response(
+      JSON.stringify({ ok: false, error: e instanceof Error ? e.message : "未知错误" }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+});

@@ -17,3 +17,9 @@ verify_jwt = false
 
 [functions.recommend-outfit]
 verify_jwt = false
+
+[functions.send-sms-code]
+verify_jwt = false
+
+[functions.verify-sms-code]
+verify_jwt = false
