@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { safeSetItem } from "@/lib/storageGuard";
 
-// 替换为你的 Supabase 项目 URL 和 anon key
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://reuwxtgthqnmjagmhrqa.supabase.co";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJldXd4dGd0aHFubWphZ21ocnFhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI0ODMzNzQsImV4cCI6MjA5ODA1OTM3NH0.qgSQGOopcyAa0vo0KQiN7IDzJIs_9faZ8Jfr-M7vmDk";
+// Supabase 项目 URL / anon key：必须来自环境变量，缺失即报错，禁止写死兜底
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY;
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  throw new Error("缺少环境变量 VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY，请在 .env 或部署平台中配置");
+}
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
