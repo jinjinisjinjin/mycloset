@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Sparkles, Info, Camera, Pencil, Check, X, Settings, Cloud, CloudOff, LogIn, LogOut } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, Cloud, CloudOff, LogIn, LogOut } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -33,44 +33,13 @@ import {
   loadProfile, UserProfile,
   loadWardrobe, ClothingItem,
   loadOutfits, OutfitRecord,
-  loadFavorites, FavoriteRecord,
-  getAllScenes,
+  COLOR_TAGS,
 } from "@/lib/store";
 import { loadProfileSynced, saveProfileSynced } from "@/lib/profileSync";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone } from "@/lib/supabase";
 import { uploadAvatar } from "@/lib/storage";
-
-// ── Color extraction ──
-const COLOR_WORDS = [
-  "黑", "白", "灰", "蓝", "红", "绿", "粉", "棕", "卡其", "米", "杏",
-  "军绿", "藏青", "酒红", "黄", "紫", "橙", "银", "金", "驼", "咖",
-  "墨绿", "雾蓝", "烟灰", "奶白", "藏蓝", "浅蓝", "深蓝", "天蓝",
-  "玫红", "裸粉", "藕粉", "浅粉", "深红", "枣红", "铁灰", "炭灰",
-];
-
-function extractColor(name: string): string | undefined {
-  if (!name) return undefined;
-  for (const c of COLOR_WORDS) {
-    if (name.includes(c)) return c;
-  }
-  return undefined;
-}
-
-const COLOR_GROUPS: Record<string, string> = {
-  "黑": "黑色系", "白": "白色系", "灰": "灰色系", "烟灰": "灰色系", "铁灰": "灰色系", "炭灰": "灰色系",
-  "蓝": "蓝色系", "浅蓝": "蓝色系", "深蓝": "蓝色系", "天蓝": "蓝色系", "藏蓝": "蓝色系", "藏青": "蓝色系", "雾蓝": "蓝色系",
-  "红": "红色系", "酒红": "红色系", "深红": "红色系", "枣红": "红色系",
-  "粉": "粉色系", "玫红": "粉色系", "裸粉": "粉色系", "藕粉": "粉色系", "浅粉": "粉色系",
-  "绿": "绿色系", "墨绿": "绿色系", "军绿": "绿色系",
-  "黄": "黄色系",
-  "紫": "紫色系",
-  "橙": "橙色系",
-  "棕": "大地色系", "卡其": "大地色系", "米": "大地色系", "杏": "大地色系", "驼": "大地色系", "咖": "大地色系",
-  "金": "金色系", "银": "银色系",
-  "奶白": "白色系",
-};
 
 const DEFAULT_AVATAR = "";
 const DEFAULT_NAME = "小衣橱";
@@ -96,7 +65,6 @@ export default function ProfilePage() {
   // ── Data sources ──
   const wardrobe: ClothingItem[] = useMemo(() => loadWardrobe(), []);
   const outfits: OutfitRecord[] = useMemo(() => loadOutfits(), []);
-  const favorites: FavoriteRecord[] = useMemo(() => loadFavorites(), []);
 
   // ── Statistics ──
   const stats = useMemo(() => {
@@ -122,22 +90,34 @@ export default function ProfilePage() {
     const topItem =
       Object.values(itemCount).sort((a, b) => b.count - a.count)[0] || null;
 
-    // 5. 最爱色系
-    const colorCount: Record<string, number> = {};
+    // 5. 主要色系
+    const colorGroupCount: Record<string, number> = {};
     wardrobe.forEach((item) => {
-      if (item.color) {
-        colorCount[item.color] = (colorCount[item.color] || 0) + 1;
-      }
+      const group = item.colorGroup || (item.color ? COLOR_TAGS[item.color] : undefined);
+      if (group) colorGroupCount[group] = (colorGroupCount[group] || 0) + 1;
     });
-    const topColor = Object.entries(colorCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const topColorGroup = Object.entries(colorGroupCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 
-    // 5.5 最爱风格
-    const styleCount: Record<string, number> = {};
+    // 5.5 常用场景
+    const sceneFrequency: Record<string, number> = {};
     outfits.forEach((o) => {
-      const s = o.style?.trim();
-      if (s) styleCount[s] = (styleCount[s] || 0) + 1;
+      const scene = o.scene?.trim();
+      if (scene && scene.toLowerCase() !== "default") sceneFrequency[scene] = (sceneFrequency[scene] || 0) + 1;
     });
-    const topStyle = Object.entries(styleCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    const topScene = Object.entries(sceneFrequency).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    // 5.6 最近90天衣物利用率
+    const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    const recentItemIds = new Set(
+      outfits
+        .filter((o) => {
+          const time = new Date(`${o.date}T00:00:00`).getTime();
+          return Number.isFinite(time) && time >= cutoff;
+        })
+        .flatMap((o) => (o.items || []).map((item) => item.id))
+    );
+    const usedItemCount = wardrobe.filter((item) => recentItemIds.has(item.id)).length;
+    const utilization = wardrobe.length > 0 ? Math.round((usedItemCount / wardrobe.length) * 100) : 0;
 
     // 6. 本月已记录天数
     const now = new Date();
@@ -149,7 +129,7 @@ export default function ProfilePage() {
     );
     const monthDayCount = monthDays.size;
 
-    return { totalOutfits, uniqueDays, sceneCount, topItem, topColor, topStyle, monthDayCount };
+    return { totalOutfits, uniqueDays, sceneCount, topItem, topColorGroup, topScene, usedItemCount, utilization, monthDayCount };
   }, [outfits, wardrobe]);
 
   const refreshProfile = useCallback(async () => {
@@ -212,7 +192,7 @@ export default function ProfilePage() {
   ];
 
   return (
-    <div className="min-h-[75vh] px-4 pb-24 bg-[#F7F7F7] flex flex-col page-noscale">
+    <div className="app-page app-bottom-space px-4 bg-[#F7F7F7] flex flex-col page-noscale">
       {/* ═══════ 区域一：用户信息 ═══════ */}
       <div className="flex flex-col items-center gap-3 pt-8 pb-6">
         <div className="relative">
@@ -347,20 +327,6 @@ export default function ProfilePage() {
             </span>
           </div>
           <div className="flex items-center gap-2 text-sm">
-            <Palette size={14} className="text-primary shrink-0" />
-            <span className="text-muted-foreground">最爱色系</span>
-            <span className="text-foreground font-medium ml-auto">
-              {stats.topColor || "暂无数据"}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
-            <Sparkles size={14} className="text-primary shrink-0" />
-            <span className="text-muted-foreground">最爱风格</span>
-            <span className="text-foreground font-medium ml-auto">
-              {stats.topStyle || "暂无数据"}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
             <CalendarDays size={14} className="text-primary shrink-0" />
             <span className="text-muted-foreground">本月已记录</span>
             <span className="text-foreground font-medium ml-auto">
@@ -370,7 +336,38 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* ═══════ 区域三：设置入口 ═══════ */}
+      {/* ═══════ 区域三：衣橱洞察摘要 ═══════ */}
+      <button
+        onClick={() => navigate("/profile/insights")}
+        className="w-full bg-white rounded-2xl shadow-sm p-5 mb-4 text-left hover:bg-neutral-50 transition-colors"
+      >
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold text-foreground">衣橱洞察</p>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">查看详情 <ChevronRight size={14} /></span>
+        </div>
+        <div className="mt-4 flex items-end justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground">衣物利用率</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">最近90天穿过 {stats.usedItemCount} / {wardrobe.length} 件</p>
+          </div>
+          <span className="text-2xl font-semibold tabular-nums text-foreground">{stats.utilization}%</span>
+        </div>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary">
+          <div className="h-full rounded-full bg-primary" style={{ width: `${stats.utilization}%` }} />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[#F0F0F0] pt-4">
+          <div>
+            <p className="flex items-center gap-1 text-[10px] text-muted-foreground"><MapPin size={11} />常用场景</p>
+            <p className="mt-1 text-sm font-medium text-foreground">{stats.topScene || "暂无数据"}</p>
+          </div>
+          <div>
+            <p className="flex items-center gap-1 text-[10px] text-muted-foreground"><Palette size={11} />主要色系</p>
+            <p className="mt-1 text-sm font-medium text-foreground">{stats.topColorGroup || "暂无数据"}</p>
+          </div>
+        </div>
+      </button>
+
+      {/* ═══════ 区域四：设置入口 ═══════ */}
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-4">
         {menuItems.map((item, idx) => (
           <button

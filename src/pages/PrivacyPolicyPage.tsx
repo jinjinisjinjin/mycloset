@@ -44,7 +44,7 @@ export default function PrivacyPolicyPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-[75vh] bg-white flex flex-col">
+    <div className="app-page app-bottom-space bg-white flex flex-col">
       {/* Top bar */}
       <div className="sticky top-0 bg-white z-10 flex items-center px-4 pt-4 pb-2 border-b border-[#F0F0F0]">
         <button
@@ -57,7 +57,7 @@ export default function PrivacyPolicyPage() {
       </div>
 
       {/* Content */}
-      <div className="flex-1 px-5 py-4 overflow-auto">
+      <div className="flex-1 px-5 py-4">
         <div className="text-sm text-[#333] leading-[1.8] whitespace-pre-line">
           {CONTENT}
         </div>

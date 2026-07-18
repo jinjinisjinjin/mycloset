@@ -32,7 +32,7 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack }: 
   };
 
   return (
-    <div className="fixed inset-0 z-[230] flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[230] app-scroll-surface flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm">
       <div className="w-full max-w-[560px] rounded-2xl bg-white p-4 shadow-2xl">
         <div className="flex items-start gap-2.5">
           <button type="button" onClick={onBack} className="btn-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回上传页面"><ArrowLeft size={18} /></button>

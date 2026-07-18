@@ -20,6 +20,15 @@ export default function WelcomePage() {
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
 
+  const handleAccountLogin = () => {
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
+    setError("");
+    navigate("/login");
+  };
+
   const handleWechatLogin = async () => {
     if (!agreed) {
       setError("请先同意用户协议和隐私政策");
@@ -35,7 +44,7 @@ export default function WelcomePage() {
   };
 
   return (
-    <div className="relative min-h-[75vh] px-6 bg-[#F7F7F7] flex flex-col items-center justify-center gap-6">
+    <div className="app-page relative px-6 bg-[#F7F7F7] flex flex-col items-center justify-center gap-6">
       {/* Logo */}
       <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-lg mb-2">
         <img src="/logo.png" alt="穿什么呀" className="w-full h-full object-cover object-center" />
@@ -45,7 +54,7 @@ export default function WelcomePage() {
 
       <div className="w-full max-w-sm space-y-3 pt-12">
         <button
-          onClick={() => navigate("/login")}
+          onClick={handleAccountLogin}
           className="relative w-full h-12 rounded-xl bg-primary text-white text-sm font-medium flex items-center justify-center gap-2 shadow-sm hover:bg-primary/90 transition-colors"
         >
           <div className="absolute -top-[65px] left-[35px] w-[75px] h-[70px] overflow-hidden z-10 pointer-events-none select-none">
@@ -73,6 +82,10 @@ export default function WelcomePage() {
         >
           先随便看看
         </button>
+
+        <p className="pt-1 text-center text-[11px] text-muted-foreground/70">
+          未注册的账号将自动注册
+        </p>
       </div>
 
       {/* Error */}

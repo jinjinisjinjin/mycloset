@@ -1,4 +1,5 @@
 import { Component, ReactNode } from "react";
+import { releaseStaleScrollLock } from "@/lib/scrollLock";
 
 interface Props {
   children: ReactNode;
@@ -18,6 +19,8 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: unknown) {
     console.error("ErrorBoundary caught:", error, info);
+    // 如果异常发生在模态框生命周期中，避免全局滚动锁永久残留。
+    window.requestAnimationFrame(releaseStaleScrollLock);
   }
 
   handleRetry = () => {

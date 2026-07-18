@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
+import { bboxTrim, normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
 import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
@@ -20,6 +20,7 @@ import YearMonthPicker from "@/components/YearMonthPicker";
 import { toast } from "@/hooks/use-toast";
 import { safeSetItem } from "@/lib/storageGuard";
 import CachedImage from "@/components/CachedImage";
+import { autoTagImage } from "@/lib/autoTag";
 
 const WalletIcon = () => (
   <svg width="34" height="34" viewBox="0 0 40 40" fill="none" className="shrink-0">
@@ -59,6 +60,7 @@ export default function Wardrobe() {
   const [newColor, setNewColor] = useState("");
   const [newScene, setNewScene] = useState<string[]>([]);
   const [newPurchaseDate, setNewPurchaseDate] = useState("");
+  const [autoTagging, setAutoTagging] = useState(false);
   // 自定义选项输入
   const [customCatInput, setCustomCatInput] = useState("");
   const [customMatInput, setCustomMatInput] = useState("");
@@ -80,7 +82,7 @@ export default function Wardrobe() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isUploading, setIsUploading] = useState(false); // 防重复点击
   const [processingIndex, setProcessingIndex] = useState(-1);
-  const [processingResults, setProcessingResults] = useState<Array<{ url: string; transparentUrl?: string }>>([]);
+  const [processingResults, setProcessingResults] = useState<Array<{ url: string; transparentUrl?: string; rawTransparentUrl?: string; restoreSourceUrl?: string }>>([]);
   const [reprocessIndex, setReprocessIndex] = useState<number | null>(null);
   const [newRendered3dUrl, setNewRendered3dUrl] = useState("");
   const [cropImageUrl, setCropImageUrl] = useState("");
@@ -140,6 +142,41 @@ export default function Wardrobe() {
     if (cropQueueIndex === previousClassifyIndexRef.current) return;
     if (addFormRef.current) addFormRef.current.scrollTop = 0;
     previousClassifyIndexRef.current = cropQueueIndex;
+  }, [batchClassifyMode, cropQueueIndex]);
+
+  // AI 自动识别：进入分类编辑时，用「四角透视后的透明图」预填标签。
+  // 失败（Edge Function 未部署 / 超时 / 额度用尽）则静默回退到手动选择，不打断流程。
+  useEffect(() => {
+    if (!batchClassifyMode) return;
+    const img = currentBatchTransparentRef.current;
+    if (!img) return;
+    let cancelled = false;
+    setAutoTagging(true);
+    // 先清空上一次残留，避免旧标签混入
+    setNewCategory("");
+    setNewColor("");
+    setNewTags([]);
+    setNewMaterial([]);
+    setNewSeason("");
+    autoTagImage(img)
+      .then((tags) => {
+        if (cancelled) return;
+        if (tags.category) setNewCategory(tags.category);
+        if (tags.color) setNewColor(tags.color);
+        const merged = Array.from(new Set([...tags.tags, ...tags.style])).slice(0, 12);
+        setNewTags(merged);
+        if (tags.material.length) setNewMaterial(tags.material);
+        if (tags.season.length) setNewSeason(tags.season[0]);
+      })
+      .catch(() => {
+        // 静默失败：保持手动选择
+      })
+      .finally(() => {
+        if (!cancelled) setAutoTagging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [batchClassifyMode, cropQueueIndex]);
 
   const handleAddCategory = () => {
@@ -339,7 +376,7 @@ export default function Wardrobe() {
     setIsProcessing(true);
     setProcessingIndex(0);
     setModelProgress({ pct: 0, stage: "正在缩放和读取图片..." });
-    const results: Array<{ url: string; transparentUrl?: string }> = reprocessIndex === null
+    const results: Array<{ url: string; transparentUrl?: string; rawTransparentUrl?: string; restoreSourceUrl?: string }> = reprocessIndex === null
       ? Array.from({ length: total }, () => ({ url: "", transparentUrl: undefined }))
       : [...processingResults];
     while (results.length < total) results.push({ url: "", transparentUrl: undefined });
@@ -387,7 +424,12 @@ export default function Wardrobe() {
           if (!modelDownloaded) {
             safeSetItem("ai_model_downloaded_v170_quint8", "true");
           }
-          results[i] = { url: r.whiteBgUrl, transparentUrl: r.transparentUrl };
+          results[i] = {
+            url: r.whiteBgUrl,
+            transparentUrl: r.transparentUrl,
+            rawTransparentUrl: r.rawTransparentUrl,
+            restoreSourceUrl: r.sourceUrl,
+          };
         } catch (err: any) {
           console.error(`处理失败 [${i + 1}/${total}]:`, err);
           toast({
@@ -528,7 +570,11 @@ export default function Wardrobe() {
     setIsProcessing(true);
     setModelProgress({ pct: 100, stage: "正在生成清理后的衣物图片..." });
     try {
-      const transparentUrl = await normalizeTransparentCanvas(erasedUrl);
+      // Manual cleanup happens in the original AI-mask coordinate space.
+      // Only after the user finishes do we trim transparent margins and place
+      // the garment onto the standard product canvas.
+      const trimmedUrl = await bboxTrim(erasedUrl);
+      const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
       nextResults[index] = { url: whiteBgUrl, transparentUrl };
@@ -986,7 +1032,7 @@ export default function Wardrobe() {
   const availableTags = CATEGORY_TAGS[newCategory] || [];
 
   return (
-    <div className="min-h-screen pb-20 px-3 pt-2 warm-gradient text-base">
+    <div className="app-page app-bottom-space px-3 pt-2 warm-gradient text-base">
       <div className="flex items-center gap-2 mb-3">
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <WalletIcon />
@@ -1025,7 +1071,7 @@ export default function Wardrobe() {
           <div
             ref={addFormRef}
             className={batchClassifyMode
-              ? "fixed inset-0 z-[100] h-[100dvh] overflow-y-auto bg-[#F7F7F7] px-3 pb-32 pt-3"
+              ? "fixed inset-0 z-[100] app-scroll-surface overflow-x-hidden bg-[#F7F7F7] px-3 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] pt-3"
               : "glass-card relative z-10 mb-3 p-2.5 animate-fade-in"}
           >
           {/* 批量模式进度 */}
@@ -1060,6 +1106,19 @@ export default function Wardrobe() {
               >
                 取消批量
               </button>
+            </div>
+          )}
+          {/* AI 自动识别状态提示 */}
+          {batchClassifyMode && (
+            <div className="flex items-center gap-1.5 mb-2 text-[10px]">
+              {autoTagging ? (
+                <>
+                  <Loader2 size={12} className="animate-spin text-primary" />
+                  <span className="text-primary">AI 正在识别衣物标签…</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">AI 已自动识别标签，可修改后保存</span>
+              )}
             </div>
           )}
           {/* ── Row 1: 左列双按钮 | 中间购入时间胶囊 | 右列价格 ── */}
@@ -1572,7 +1631,8 @@ export default function Wardrobe() {
       {eraseCleanupIndex !== null && processingResults[eraseCleanupIndex]?.transparentUrl && (
         <EraseCleanupModal
           key={`erase-${eraseCleanupIndex}`}
-          imageUrl={processingResults[eraseCleanupIndex].transparentUrl!}
+          imageUrl={processingResults[eraseCleanupIndex].rawTransparentUrl || processingResults[eraseCleanupIndex].transparentUrl!}
+          restoreImageUrl={processingResults[eraseCleanupIndex].restoreSourceUrl}
           currentIndex={eraseCleanupIndex}
           totalCount={processingResults.length}
           onApply={(url) => void applyEraseCleanup(eraseCleanupIndex, url)}

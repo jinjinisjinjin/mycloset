@@ -70,7 +70,7 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-foreground/55 px-3 py-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-[100] app-scroll-surface bg-foreground/55 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-[600px] flex-col justify-center gap-3">
         <div className="rounded-[24px] bg-background p-4 shadow-2xl">
           <div className="flex items-start justify-between gap-3">

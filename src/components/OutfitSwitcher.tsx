@@ -75,7 +75,7 @@ export default function OutfitSwitcher({
         </div>
 
         {/* Grid */}
-        <div className="flex-1 overflow-y-auto px-4 pb-6">
+        <div className="app-scroll-surface flex-1 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
           {alternatives.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
               <span className="text-3xl mb-2">🔍</span>

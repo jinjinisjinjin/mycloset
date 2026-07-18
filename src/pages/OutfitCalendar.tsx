@@ -5,7 +5,6 @@ import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorite
 import DropdownMenu from "@/components/DropdownMenu";
 import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
-import WardrobeStats from "@/components/WardrobeStats";
 import ThumbnailCell from "@/components/ThumbnailCell";
 import CachedImage from "@/components/CachedImage";
 import { toast } from "@/hooks/use-toast";
@@ -67,6 +66,7 @@ export default function OutfitCalendar() {
     getOutfits().then(d => { setOutfits([...d].sort((a,b) => b.date.localeCompare(a.date))); }).catch(() => setOutfits(loadOutfits()));
     getFavorites().then(d => setFavorites(d)).catch(() => setFavorites(loadFavorites()));
   }, []);
+
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
@@ -143,7 +143,7 @@ export default function OutfitCalendar() {
   };
 
   return (
-    <div className="min-h-screen pb-20 px-4 pt-4 warm-gradient flex flex-col">
+    <div className="app-page app-bottom-space px-4 pt-4 warm-gradient flex flex-col">
       {/* Day counter + rabbit sketch */}
       <div className="flex items-center justify-center gap-3 mb-1">
         <svg width="36" height="40" viewBox="0 0 32 36" fill="none" className="shrink-0">
@@ -344,9 +344,6 @@ export default function OutfitCalendar() {
           </div>
         )}
       </div>
-
-      {/* Wardrobe statistics */}
-      <WardrobeStats outfits={outfits} />
 
       {/* ── Date detail lightbox ── */}
       {selectedRecord && selectedRecord.thumbnail && (

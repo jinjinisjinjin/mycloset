@@ -33,7 +33,7 @@ export default function AccountSettingsPage() {
   };
 
   return (
-    <div className="min-h-[75vh] px-4 pt-4 bg-[#F7F7F7] flex flex-col">
+    <div className="app-page app-bottom-space px-4 pt-4 bg-[#F7F7F7] flex flex-col">
       {/* Top bar */}
       <div className="flex items-center mb-4">
         <button onClick={() => navigate("/profile")} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm hover:bg-neutral-100 transition-colors relative z-10">

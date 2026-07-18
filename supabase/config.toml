@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.verify-sms-code]
 verify_jwt = false
+
+[functions.auto-tag-image]
+verify_jwt = false

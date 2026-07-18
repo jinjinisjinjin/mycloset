@@ -19,12 +19,14 @@ const TodayOutfit = lazy(() => import("@/pages/TodayOutfit"));
 const OutfitCalendar = lazy(() => import("@/pages/OutfitCalendar"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
+const WardrobeInsightsPage = lazy(() => import("@/pages/WardrobeInsightsPage"));
 const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
 const StylePrefPage = lazy(() => import("@/pages/StylePrefPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
 const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
 const TermsPage = lazy(() => import("@/pages/TermsPage"));
+const AutoTagTestPage = lazy(() => import("@/pages/AutoTagTestPage"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -54,12 +56,14 @@ const AppContent = () => {
           <Route path="/today" element={<TodayOutfit />} />
           <Route path="/calendar" element={<OutfitCalendar />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/profile/insights" element={<WardrobeInsightsPage />} />
           <Route path="/profile/edit" element={<EditProfilePage />} />
           <Route path="/profile/style" element={<StylePrefPage />} />
           <Route path="/profile/about" element={<AboutPage />} />
           <Route path="/settings" element={<AccountSettingsPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
+          <Route path="/dev/auto-tag" element={<AutoTagTestPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

@@ -142,7 +142,7 @@ export default function CropModal({
   }, [canvasRef]); // 稳定依赖 — 不再依赖 onCropStart/onCropMove/onCropEnd
 
   return (
-    <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-black/70 px-2 py-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[100] app-scroll-surface bg-black/70 px-2 py-4 backdrop-blur-sm">
       <div className="mx-auto flex min-h-full w-[95vw] max-w-[600px] flex-col justify-center gap-3">
         {/* 进度徽章 */}
         {totalCount > 1 && (

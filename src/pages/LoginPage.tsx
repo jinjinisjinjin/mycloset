@@ -5,11 +5,16 @@ import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone, loadSavedAccounts, removeAccount, type SavedAccount } from "@/lib/supabase";
 import { toast } from "@/hooks/use-toast";
 
+// 邮箱登录暂不对用户开放；保留实现，后续配置正式 SMTP 后可快速恢复。
+const EMAIL_LOGIN_ENABLED = false;
+
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { login, verify, loading, loginWithWechat } = useAuth();
+  const { login, verify, sendEmailCode, verifyEmailCode, loading, loginWithWechat } = useAuth();
 
+  const [authMode, setAuthMode] = useState<"phone" | "email">("phone");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [countdown, setCountdown] = useState(0);
@@ -75,8 +80,13 @@ export default function LoginPage() {
   };
 
   const handleSendCode = async () => {
-    if (phone.length !== 11) {
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+    if (authMode === "phone" && phone.length !== 11) {
       setError("请输入正确的手机号");
+      return;
+    }
+    if (authMode === "email" && !validEmail) {
+      setError("请输入正确的邮箱地址");
       return;
     }
     if (!agreed) {
@@ -85,12 +95,14 @@ export default function LoginPage() {
     }
     setError("");
     setSendingCode(true);
-    const result = await login(phone.startsWith("+") ? phone : `+86${phone}`);
+    const result = authMode === "phone"
+      ? await login(phone.startsWith("+") ? phone : `+86${phone}`)
+      : await sendEmailCode(email);
     setSendingCode(false);
     if (result.ok) {
       setCodeSent(true);
       setCountdown(60);
-      toast({ title: "验证码已发送，请查收短信" });
+      toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱" });
     } else {
       setError(result.error || "发送失败，请重试");
     }
@@ -100,8 +112,9 @@ export default function LoginPage() {
     if (!code) return;
     setError("");
     setVerifying(true);
-    const fullPhone = phone.startsWith("+") ? phone : `+86${phone}`;
-    const result = await verify(fullPhone, code);
+    const result = authMode === "phone"
+      ? await verify(phone.startsWith("+") ? phone : `+86${phone}`, code)
+      : await verifyEmailCode(email, code);
     setVerifying(false);
     if (result.ok) {
       toast({ title: "登录成功" });
@@ -126,20 +139,39 @@ export default function LoginPage() {
     }
   };
 
-  const canSubmit = phone.length === 11 && code.length >= 4 && agreed;
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const identityValid = authMode === "phone" ? phone.length === 11 : emailValid;
+  const canSubmit = identityValid && code.length >= 4 && agreed;
+
+  const switchMode = (mode: "phone" | "email") => {
+    if (mode === authMode) return;
+    setAuthMode(mode);
+    setCode("");
+    setCodeSent(false);
+    setCountdown(0);
+    setError("");
+    setShowAccountDropdown(false);
+  };
 
   return (
-    <div className="min-h-[75vh] px-4 pt-4 bg-[#F7F7F7] flex flex-col">
+    <div className="app-page px-4 pt-4 pb-[env(safe-area-inset-bottom,0px)] bg-[#F7F7F7] flex flex-col">
       {/* Top bar */}
       <div className="flex items-center mb-6">
         <button onClick={() => navigate("/")} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10">
           <ChevronLeft size={18} />
         </button>
-        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-8 pointer-events-none">输入手机号登录/注册</h1>
+        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-8 pointer-events-none">登录 / 注册</h1>
       </div>
 
+      {EMAIL_LOGIN_ENABLED && (
+        <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
+          <button type="button" onClick={() => switchMode("phone")} className={`h-10 rounded-lg text-sm font-medium transition ${authMode === "phone" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>手机号</button>
+          <button type="button" onClick={() => switchMode("email")} className={`h-10 rounded-lg text-sm font-medium transition ${authMode === "email" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>邮箱</button>
+        </div>
+      )}
+
       {/* Saved accounts — dropdown from phone input */}
-      {savedAccounts.length > 0 && !codeSent && (
+      {authMode === "phone" && savedAccounts.length > 0 && !codeSent && (
         <div className="mb-3 relative" ref={dropdownRef}>
           {/* Phone input with dropdown toggle */}
           <div
@@ -202,7 +234,7 @@ export default function LoginPage() {
       )}
 
       {/* Phone input (no saved accounts or already sending code) */}
-      {!(savedAccounts.length > 0 && !codeSent) && (
+      {authMode === "phone" && !(savedAccounts.length > 0 && !codeSent) && (
         <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
           <div className="flex items-center px-4">
             <span className="text-sm text-muted-foreground w-12">+86</span>
@@ -218,13 +250,27 @@ export default function LoginPage() {
         </div>
       )}
 
+      {EMAIL_LOGIN_ENABLED && authMode === "email" && !codeSent && (
+        <div className="mb-3 overflow-hidden rounded-xl bg-white shadow-sm">
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value.trimStart())}
+            placeholder="请输入邮箱地址"
+            className="w-full bg-transparent px-4 py-3.5 text-sm text-foreground outline-none"
+            autoComplete="email"
+            autoFocus
+          />
+        </div>
+      )}
+
       {/* Send code */}
       {!codeSent ? (
         <button
           onClick={handleSendCode}
-          disabled={phone.length !== 11 || sendingCode || countdown > 0}
+          disabled={!identityValid || sendingCode || countdown > 0}
           className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-            phone.length === 11 && !sendingCode && countdown === 0
+            identityValid && !sendingCode && countdown === 0
               ? "bg-primary text-white hover:bg-primary/90"
               : "bg-neutral-200 text-muted-foreground"
           }`}
@@ -239,7 +285,7 @@ export default function LoginPage() {
               type="tel"
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="请输入验证码"
+              placeholder={authMode === "phone" ? "请输入短信验证码" : "请输入6位邮箱验证码"}
               className="w-full px-4 py-3.5 text-sm text-foreground outline-none bg-transparent"
               autoFocus
             />

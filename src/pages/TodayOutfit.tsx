@@ -8,6 +8,7 @@ import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommend
 import { saveOutfits, getOutfits, saveFavorites as saveFavoritesCloud, getFavorites } from "@/lib/storage";
 import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLocalFavorites, loadFavorites } from "@/lib/store";
 import DropdownMenu from "@/components/DropdownMenu";
+import { recommendOutfitLLM } from "@/lib/recommendOutfit";
 
 // ── Draft persistence (survives page navigation) ──
 const getDraftKey = () => {
@@ -76,6 +77,9 @@ export default function TodayOutfit() {
   });
   const [recommendReason, setRecommendReason] = useState("");
   const [isRecommending, setIsRecommending] = useState(false);
+  // AI 推荐用的「场合 / 风格偏好」维度（旧规则没有这两个维度）
+  const [recommendScene, setRecommendScene] = useState("");
+  const [recommendPreference, setRecommendPreference] = useState("");
   const [wardrobe, setWardrobe] = useState<ClothingItem[]>([]);
   const [wardrobeLoading, setWardrobeLoading] = useState(true);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -254,22 +258,51 @@ export default function TodayOutfit() {
     return () => document.removeEventListener("mousedown", h);
   }, [activePanel]);
 
-  // ── Smart recommend (single outfit from template library) ──
+  // ── Smart recommend：优先调 LLM（真 AI），失败/超时回退旧规则 ──
   useEffect(() => {
     if (activePanel !== "recommend" && activePanel !== "wardrobe-recommend") return;
     if (!weatherReady || wardrobe.length === 0) return;
+    const controller = new AbortController();
     setIsRecommending(true);
-    try {
-      const outfit = recommendOutfit(wardrobe.filter(Boolean), weather.temp, weather.weatherCode ?? 0);
-      setRecommendedItems(outfit);
-      setRecommendReason(outfit.length > 0 ? `为你搭配了 ${outfit.length} 件` : "衣橱空空，先去添加单品吧");
-    } catch {
-      setRecommendedItems([]);
-      setRecommendReason("暂无匹配");
-    } finally {
-      setIsRecommending(false);
-    }
-  }, [activePanel, recommendSeed, weatherReady, wardrobe]);
+    const run = async () => {
+      try {
+        const { items, reason } = await recommendOutfitLLM(wardrobe.filter(Boolean), {
+          temp: weather.temp,
+          weatherCode: weather.weatherCode ?? 0,
+          weatherText: weather.description,
+          scene: recommendScene,
+          preference: recommendPreference,
+        });
+        if (controller.signal.aborted) return;
+        setRecommendedItems(items);
+        setRecommendReason(
+          reason
+            ? `AI 搭配 · ${reason}`
+            : `为你搭配了 ${items.length} 件`,
+        );
+      } catch {
+        // 回退：旧规则（store.ts recommendOutfit）
+        try {
+          const outfit = recommendOutfit(wardrobe.filter(Boolean), weather.temp, weather.weatherCode ?? 0);
+          if (controller.signal.aborted) return;
+          setRecommendedItems(outfit);
+          setRecommendReason(
+            outfit.length > 0
+              ? `为你搭配了 ${outfit.length} 件（规则推荐）`
+              : "衣橱空空，先去添加单品吧",
+          );
+        } catch {
+          if (controller.signal.aborted) return;
+          setRecommendedItems([]);
+          setRecommendReason("暂无匹配");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsRecommending(false);
+      }
+    };
+    run();
+    return () => controller.abort();
+  }, [activePanel, recommendSeed, weatherReady, wardrobe, recommendScene, recommendPreference]);
 
   // ── Actions ──
   const togglePanel = (panel: ActivePanel) => {
@@ -417,7 +450,7 @@ export default function TodayOutfit() {
   const todayLabel = `${today.getMonth() + 1}月${today.getDate()}日 周${["日","一","二","三","四","五","六"][today.getDay()]}`;
 
   return (
-    <div className="h-screen pb-16 flex flex-col bg-neutral-50/60 overflow-hidden">
+    <div className="h-[100dvh] app-scroll-surface pb-[calc(4rem+env(safe-area-inset-bottom,0px))] flex flex-col bg-neutral-50/60 overflow-x-hidden">
       {/* ── Top: weather + advice (compact) + 品字形 ── */}
       <div className="shrink-0 px-4 pt-2 pb-1 flex items-center justify-between gap-2">
         <div className="flex-1 min-w-0 flex flex-col">
@@ -582,6 +615,23 @@ export default function TodayOutfit() {
                 <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
               </div>
               {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
+              {/* 场合 / 风格偏好 选择（AI 推荐新增维度） */}
+              <div className="mb-2">
+                <p className="text-[9px] text-neutral-400 mb-1">场合</p>
+                <div className="flex flex-wrap gap-1 max-h-[52px] overflow-y-auto">
+                  {allScenes.map((s) => (
+                    <button key={s} onClick={() => setRecommendScene((p) => (p === s ? "" : s))} className={`text-[9px] px-1.5 py-0.5 rounded-full border ${recommendScene === s ? "bg-neutral-900 text-white border-neutral-900" : "bg-neutral-50 text-neutral-500 border-neutral-100"}`}>{s}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="mb-2">
+                <p className="text-[9px] text-neutral-400 mb-1">风格偏好</p>
+                <div className="flex flex-wrap gap-1 max-h-[52px] overflow-y-auto">
+                  {allStyles.map((s) => (
+                    <button key={s} onClick={() => setRecommendPreference((p) => (p === s ? "" : s))} className={`text-[9px] px-1.5 py-0.5 rounded-full border ${recommendPreference === s ? "bg-neutral-900 text-white border-neutral-900" : "bg-neutral-50 text-neutral-500 border-neutral-100"}`}>{s}</button>
+                  ))}
+                </div>
+              </div>
               <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
                 {isRecommending ? (
                   <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>

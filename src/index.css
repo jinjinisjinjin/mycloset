@@ -82,6 +82,26 @@
   .card-elevated {
     @apply bg-card/80 backdrop-blur-md rounded-2xl border border-border/50;
   }
+
+  /* 普通路由统一交给浏览器窗口滚动，兼容网页与 Capacitor WebView。 */
+  .app-page {
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
+    touch-action: pan-y;
+  }
+
+  /* 仅给必须独立滚动的全屏工具/弹层使用。 */
+  .app-scroll-surface {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  .app-bottom-space {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ═══════ gradients / misc ═══════ */

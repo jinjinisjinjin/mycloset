@@ -44,7 +44,7 @@ export default function StraightenModal({ imageUrl, onApply, onCancel, onBack }:
   };
 
   return (
-    <div className="fixed inset-0 z-[110] overflow-y-auto bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-[110] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-[560px] flex-col justify-center">
       <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
         <div className="border-b px-4 py-3.5">

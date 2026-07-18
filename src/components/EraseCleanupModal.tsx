@@ -3,6 +3,7 @@ import { ArrowLeft, Eraser, Loader2, Paintbrush, RotateCcw } from "lucide-react"
 
 interface EraseCleanupModalProps {
   imageUrl: string;
+  restoreImageUrl?: string;
   currentIndex: number;
   totalCount: number;
   onApply: (dataUrl: string) => void;
@@ -12,12 +13,12 @@ interface EraseCleanupModalProps {
 
 const BRUSH_SIZES = [24, 48, 84];
 
-export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, onApply, onSkip, onBack }: EraseCleanupModalProps) {
+export default function EraseCleanupModal({ imageUrl, restoreImageUrl, currentIndex, totalCount, onApply, onSkip, onBack }: EraseCleanupModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef({ x: 0, y: 0 });
   const undoRef = useRef<ImageData[]>([]);
-  const originalCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const restoreCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [brushSize, setBrushSize] = useState(48);
   const [mode, setMode] = useState<"erase" | "restore">("erase");
   const [ready, setReady] = useState(false);
@@ -33,18 +34,33 @@ export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, 
       const context = canvas.getContext("2d", { willReadFrequently: true })!;
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0);
-      const original = document.createElement("canvas");
-      original.width = image.width;
-      original.height = image.height;
-      original.getContext("2d")!.drawImage(image, 0, 0);
-      originalCanvasRef.current = original;
-      undoRef.current = [];
-      setUndoCount(0);
-      setReady(true);
+      const prepareRestoreLayer = (source: CanvasImageSource) => {
+        const restore = document.createElement("canvas");
+        restore.width = image.width;
+        restore.height = image.height;
+        const restoreContext = restore.getContext("2d", { willReadFrequently: true })!;
+        // The pre-cutout source and raw mask have matching coordinates. Scaling
+        // here also safely handles a one-pixel browser decode discrepancy.
+        restoreContext.drawImage(source, 0, 0, restore.width, restore.height);
+        restoreCanvasRef.current = restore;
+        undoRef.current = [];
+        setUndoCount(0);
+        setReady(true);
+      };
+
+      if (restoreImageUrl) {
+        const restoreImage = new Image();
+        restoreImage.onload = () => prepareRestoreLayer(restoreImage);
+        // Fall back to the cutout pixels if the retained source cannot be read.
+        restoreImage.onerror = () => prepareRestoreLayer(image);
+        restoreImage.src = restoreImageUrl;
+      } else {
+        prepareRestoreLayer(image);
+      }
     };
     image.onerror = () => setReady(false);
     image.src = imageUrl;
-  }, [imageUrl]);
+  }, [imageUrl, restoreImageUrl]);
 
   const pointFromEvent = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -66,7 +82,7 @@ export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, 
       context.strokeStyle = "rgba(0,0,0,1)";
     } else {
       context.globalCompositeOperation = "source-over";
-      const pattern = originalCanvasRef.current && context.createPattern(originalCanvasRef.current, "no-repeat");
+      const pattern = restoreCanvasRef.current && context.createPattern(restoreCanvasRef.current, "no-repeat");
       if (!pattern) { context.restore(); return; }
       context.strokeStyle = pattern;
     }
@@ -110,7 +126,7 @@ export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, 
   };
 
   return (
-    <div className="fixed inset-0 z-[220] overflow-y-auto overscroll-contain bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-[220] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-xl flex-col justify-center">
         <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
           <header className="flex items-start justify-between gap-3 border-b px-4 py-3.5">

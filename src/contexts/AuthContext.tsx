@@ -16,6 +16,8 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (phone: string) => Promise<{ ok: boolean; error?: string }>;
   verify: (phone: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  sendEmailCode: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  verifyEmailCode: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   loginWithWechat: () => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refresh: () => void;
@@ -32,10 +34,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   // 微信用户首次登录：用 user_metadata 的昵称/头像建一条云端 profiles（user_id = auth.uid()）
-  async function ensureWechatProfile(user: User) {
+  async function ensureNonPhoneProfile(user: User) {
     try {
       const meta = (user.user_metadata || {}) as Record<string, any>;
-      const name = meta.name || meta.nickname || "微信用户";
+      const emailName = user.email?.split("@")[0];
+      const name = meta.name || meta.nickname || emailName || "微信用户";
       const avatarUrl = meta.avatar_url || meta.headimgurl || "";
       const { error } = await sb.from("profiles").upsert(
         { user_id: user.id, name, avatar_url: avatarUrl },
@@ -59,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (key) {
       setActiveProfileId(key);
-      if (!u?.phone && u) ensureWechatProfile(u).catch(() => {});
+      if (!u?.phone && u) ensureNonPhoneProfile(u).catch(() => {});
       syncProfileOnLogin(key).catch(() => {});
     }
   }, []);
@@ -117,6 +120,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const sendEmailCode = async (email: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const { error } = await sb.auth.signInWithOtp({
+        email: normalizedEmail,
+        options: { shouldCreateUser: true },
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e.message || "邮箱验证码发送失败" };
+    }
+  };
+
+  const verifyEmailCode = async (email: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const { error } = await sb.auth.verifyOtp({
+        email: normalizedEmail,
+        token: code.trim(),
+        type: "email",
+      });
+      if (error) return { ok: false, error: error.message };
+      await refresh();
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e.message || "邮箱验证码验证失败" };
+    }
+  };
+
   // 微信登录（OAuth 跳转到微信扫码页，回调后由 detectSessionInUrl 自动建立会话）
   const loginWithWechat = async (): Promise<{ ok: boolean; error?: string }> => {
     try {
@@ -145,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ ...state, login, verify, loginWithWechat, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, login, verify, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh }}>
       {children}
     </AuthCtx.Provider>
   );

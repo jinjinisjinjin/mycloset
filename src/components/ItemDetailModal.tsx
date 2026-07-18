@@ -88,7 +88,7 @@ const SmileFace = () => (
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-foreground/40 backdrop-blur-sm" onClick={onClose}>
-      <div className="glass-card w-[85vw] max-w-sm p-5 animate-fade-in relative max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+      <div className="app-scroll-surface glass-card w-[85vw] max-w-sm p-5 animate-fade-in relative max-h-[85dvh]" onClick={e => e.stopPropagation()}>
         <button onClick={onClose} className="absolute top-3 right-3 rounded-full bg-secondary p-1.5 z-10">
           <X size={16} />
         </button>

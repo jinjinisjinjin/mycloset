@@ -22,6 +22,10 @@ import { removeWhiteBackground } from "./removeBg";
 export interface ProcessResult {
   transparentUrl: string;
   whiteBgUrl: string;
+  /** 未做 bbox 裁剪的 AI 蒙版，与 sourceUrl 像素坐标一致，供手动修复。 */
+  rawTransparentUrl: string;
+  /** AI 实际使用的预处理原图，手动“还原”从这里取回真实像素。 */
+  sourceUrl: string;
 }
 
 export interface ProcessOptions {
@@ -110,7 +114,12 @@ export async function processClothingImage(
     whiteBgUrl = normalized;
   }
 
-  return { transparentUrl: normalized, whiteBgUrl };
+  return {
+    transparentUrl: normalized,
+    whiteBgUrl,
+    rawTransparentUrl: transparentUrl,
+    sourceUrl: preprocessed,
+  };
 }
 
 type CutoutQuality = {
