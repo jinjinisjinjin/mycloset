@@ -142,8 +142,8 @@ export default function CropModal({
   }, [canvasRef]); // 稳定依赖 — 不再依赖 onCropStart/onCropMove/onCropEnd
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-[95vw] max-w-[600px] flex flex-col gap-3">
+    <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-black/70 px-2 py-4 backdrop-blur-sm">
+      <div className="mx-auto flex min-h-full w-[95vw] max-w-[600px] flex-col justify-center gap-3">
         {/* 进度徽章 */}
         {totalCount > 1 && (
           <div className="flex justify-center">
@@ -165,7 +165,7 @@ export default function CropModal({
           ref={canvasRef}
           width={1024}
           height={1024}
-          className="w-full rounded-lg touch-none select-none"
+          className="w-full max-h-[65vh] rounded-lg touch-none select-none"
           style={{ cursor: drag ? "grabbing" : "grab" }}
           onMouseDown={onCropStart}
           onMouseMove={onCropMove}

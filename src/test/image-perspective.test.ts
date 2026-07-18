@@ -50,4 +50,5 @@ describe("抠图结果校验", () => {
     alpha.fill(0, 0, 20);
     expect(hasUsefulTransparency(alpha)).toBe(true);
   });
+
 });

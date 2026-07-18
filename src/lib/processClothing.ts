@@ -110,8 +110,7 @@ export async function processClothingImage(
 
 /**
  * 使用 @imgly/background-removal 做 AI 抠图 → 透明 PNG
- * 模型: v1.4.5 small（量化模型，约 44MB）
- * 模型和 WASM 资源均由 public/imgly-model 本地提供。
+ * 使用备份版验证过的 v1.7.0 isnet_quint8 模型。
  *
  * onModelProgress: (stage, loaded, total) — 模型下载进度回调
  */
@@ -119,18 +118,13 @@ async function aiRemoveBg(
   dataUrl: string,
   onModelProgress?: (stage: string, loaded: number, total: number) => void
 ): Promise<string> {
-  console.info("[processClothing] local model v1.4.5 / small");
+  console.info("[processClothing] model v1.7.0 / isnet_quint8");
   const { removeBackground } = await import("@imgly/background-removal");
   const resp = await fetch(dataUrl);
   const blob = await resp.blob();
 
   const resultBlob = await removeBackground(blob, {
-    // v1.4.5 "small" is the 44MB quantized model. All model/WASM chunks are
-    // bundled under public/imgly-model, so runtime tests no longer depend on
-    // staticimgly.com or another external CDN.
-    publicPath: new URL("imgly-model/", document.baseURI).href,
-    model: "small",
-    device: "cpu",
+    model: "isnet_quint8",
     output: { format: "image/png", quality: 1 },
     progress: (key, loaded, total) => {
       onModelProgress?.(key, loaded, total);

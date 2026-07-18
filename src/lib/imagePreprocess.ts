@@ -195,7 +195,7 @@ export function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
  *                    top-left, top-right, bottom-right, bottom-left
  * @param dstSize     optional forced output size; defaults to the bounding box
  *                    of srcPoints (so the result keeps the item's true aspect)
- * @returns           a new JPEG data URL of the flattened rectangle
+ * @returns           a new transparent PNG data URL of the flattened rectangle
  */
 export async function perspectiveTransform(
   srcDataUrl: string,
@@ -292,7 +292,9 @@ export async function perspectiveTransform(
     }
   }
   octx.putImageData(outData, 0, 0);
-  return out.toDataURL("image/jpeg", 0.92);
+  // PNG is required because perspective correction can run after background
+  // removal; JPEG would replace the transparent background with black/white.
+  return out.toDataURL("image/png");
 }
 
 /**

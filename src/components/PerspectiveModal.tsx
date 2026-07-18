@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Loader2, RotateCcw } from "lucide-react";
+import { Loader2, RotateCcw, ScanLine } from "lucide-react";
 import { loadImageElement, perspectiveTransform } from "@/lib/imagePreprocess";
 
 type Pt = { x: number; y: number }; // percentage 0..1 relative to displayed image
@@ -69,15 +69,24 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel }: Perspe
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-[95vw] max-w-[600px] flex flex-col gap-3">
-        <div className="rounded-lg bg-white/90 px-4 py-2.5 flex items-center justify-between gap-3">
-          <p className="text-[14px] text-[#333] text-center">
-            拖动四个蓝点，对齐衣服的真实四角，把斜拍的梯形拉直
-          </p>
-          <button type="button" onClick={resetPoints} className="shrink-0 rounded-lg bg-white px-2 py-1.5 text-xs text-neutral-600 shadow-sm">
-            <RotateCcw size={13} className="inline mr-1" />重置
-          </button>
+    <div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-foreground/55 px-3 py-4 backdrop-blur-md">
+      <div className="mx-auto flex min-h-full w-full max-w-[600px] flex-col justify-center gap-3">
+        <div className="rounded-[24px] bg-background p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><ScanLine size={18} /></span>
+              <div>
+                <h2 className="text-base font-semibold text-foreground">四角透视校正</h2>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">拖动四个圆点贴合衣物外缘，将斜拍形成的梯形拉直。</p>
+              </div>
+            </div>
+            <button type="button" onClick={resetPoints} className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-secondary px-2.5 text-xs text-muted-foreground">
+              <RotateCcw size={13} />重置
+            </button>
+          </div>
+          <div className="mt-3 rounded-xl border border-destructive/15 bg-destructive/5 px-3 py-2.5 text-xs font-medium leading-5 text-destructive">
+            衣物已经正向平铺时无需拖拽。只有斜着拍摄、画面出现梯形变形时才需要调整四角。
+          </div>
         </div>
 
         {error && (
@@ -86,7 +95,7 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel }: Perspe
           </div>
         )}
 
-        <div className="relative bg-white rounded-lg overflow-hidden touch-none" style={{ maxWidth: 600 }}>
+        <div className="relative overflow-hidden rounded-[24px] bg-white shadow-xl touch-none" style={{ maxWidth: 600 }}>
           <img
             src={imageUrl}
             className="w-full block select-none pointer-events-none"
@@ -107,8 +116,8 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel }: Perspe
             >
               <polygon
                 points={pts.map((p) => `${p.x * 100},${p.y * 100}`).join(" ")}
-                fill="rgba(37,99,235,0.15)"
-                stroke="#2563eb"
+                fill="hsl(var(--primary) / 0.14)"
+                stroke="hsl(var(--primary))"
                 strokeWidth={1.5}
               />
             </svg>
@@ -120,7 +129,7 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel }: Perspe
                   e.stopPropagation();
                   setDragIdx(i);
                 }}
-                className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-white bg-blue-500 shadow-md cursor-grab touch-none"
+                className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-white bg-primary shadow-md cursor-grab touch-none"
                 style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
               />
             ))}
