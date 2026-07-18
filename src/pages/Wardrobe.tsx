@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
-import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, RotateCw, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
 import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
 import { uploadToStorage } from "@/lib/storage";
-import { preprocessImage, rotateImage, perspectiveTransform } from "@/lib/imagePreprocess";
+import { preprocessImage, perspectiveTransform } from "@/lib/imagePreprocess";
 import { useApp } from "@/contexts/AppContext";
 import ItemDetailModal from "@/components/ItemDetailModal";
 import ItemEditModal from "@/components/ItemEditModal";
@@ -14,6 +14,7 @@ import ImageLightbox from "@/components/ImageLightbox";
 import CropModal from "@/components/CropModal";
 import PerspectiveModal from "@/components/PerspectiveModal";
 import StraightenModal from "@/components/StraightenModal";
+import RangeCropModal from "@/components/RangeCropModal";
 import EraseCleanupModal from "@/components/EraseCleanupModal";
 import YearMonthPicker from "@/components/YearMonthPicker";
 import { toast } from "@/hooks/use-toast";
@@ -66,7 +67,10 @@ export default function Wardrobe() {
   const [showMatInput, setShowMatInput] = useState(false);
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [uploadedPreviews, setUploadedPreviews] = useState<string[]>([]);
+  const [originalPreviews, setOriginalPreviews] = useState<string[]>([]);
+  const [preparedPreviews, setPreparedPreviews] = useState<string[]>([]);
   const [perspectiveIndex, setPerspectiveIndex] = useState<number | null>(null);
+  const [cropSelectionIndex, setCropSelectionIndex] = useState<number | null>(null);
   const [straightenIndex, setStraightenIndex] = useState<number | null>(null);
   const [eraseCleanupIndex, setEraseCleanupIndex] = useState<number | null>(null);
   // Newly uploaded photos must pass through direction/straighten and
@@ -77,6 +81,7 @@ export default function Wardrobe() {
   const [isUploading, setIsUploading] = useState(false); // 防重复点击
   const [processingIndex, setProcessingIndex] = useState(-1);
   const [processingResults, setProcessingResults] = useState<Array<{ url: string; transparentUrl?: string }>>([]);
+  const [reprocessIndex, setReprocessIndex] = useState<number | null>(null);
   const [newRendered3dUrl, setNewRendered3dUrl] = useState("");
   const [cropImageUrl, setCropImageUrl] = useState("");
   const [cropRect, setCropRect] = useState({ x: 50, y: 50, w: 600, h: 600 });
@@ -119,7 +124,7 @@ export default function Wardrobe() {
 
 
   useEffect(() => {
-    if (!showAdd || cropping || batchClassifyMode || straightenIndex !== null || perspectiveIndex !== null || eraseCleanupIndex !== null) return;
+    if (!showAdd || cropping || batchClassifyMode || cropSelectionIndex !== null || straightenIndex !== null || perspectiveIndex !== null || eraseCleanupIndex !== null) return;
     const handler = (e: MouseEvent) => {
       if (addFormRef.current && !addFormRef.current.contains(e.target as Node)
           && addBtnRef.current && !addBtnRef.current.contains(e.target as Node)) {
@@ -128,7 +133,7 @@ export default function Wardrobe() {
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [showAdd, cropping, batchClassifyMode, straightenIndex, perspectiveIndex, eraseCleanupIndex]);
+  }, [showAdd, cropping, batchClassifyMode, cropSelectionIndex, straightenIndex, perspectiveIndex, eraseCleanupIndex]);
 
   useLayoutEffect(() => {
     if (!batchClassifyMode) return;
@@ -232,11 +237,12 @@ export default function Wardrobe() {
       .then((results) => {
         const indexes = results.map((_, index) => startIndex + index);
         setUploadedPreviews((prev) => [...prev, ...results]);
+        setOriginalPreviews((prev) => [...prev, ...results]);
         setCorrectionQueue((prev) => [...prev, ...indexes]);
         // Open the correction flow immediately so it cannot be missed behind
         // the tiny preview controls.
-        if (straightenIndex === null && perspectiveIndex === null && indexes.length > 0) {
-          setStraightenIndex(indexes[0]);
+        if (cropSelectionIndex === null && indexes.length > 0) {
+          setCropSelectionIndex(indexes[0]);
         }
       })
       .catch((error) => {
@@ -291,34 +297,17 @@ export default function Wardrobe() {
       return next;
     });
     setCorrectionQueue((prev) => prev.filter((value) => value !== index).map((value) => value > index ? value - 1 : value));
+    setOriginalPreviews((prev) => prev.filter((_, valueIndex) => valueIndex !== index));
+    setPreparedPreviews((prev) => prev.filter((_, valueIndex) => valueIndex !== index));
   };
 
-  const continueCorrectionFlow = (completedIndex: number) => {
+  const continueCropSelectionFlow = (completedIndex: number) => {
     const remaining = correctionQueue.filter((index) => index !== completedIndex);
     setCorrectionQueue(remaining);
-    setPerspectiveIndex(null);
-    setStraightenIndex(remaining.length > 0 ? remaining[0] : null);
-    if (remaining.length === 0) {
-      toast({ title: "方向校正完成", description: "正在自动开始智能抠图，完成后再进行四角透视" });
-      setAutoProcessAfterCorrection(true);
-    }
-  };
-
-  /** Rotate one uploaded preview in place (90° steps) so a sideways/
-   *  tilted garment can be straightened BEFORE AI background removal. */
-  const rotatePreview = async (index: number, deg: number) => {
-    const src = uploadedPreviews[index];
-    if (!src) return;
-    try {
-      const rotated = await rotateImage(src, deg);
-      setUploadedPreviews((prev) => {
-        const next = [...prev];
-        next[index] = rotated;
-        return next;
-      });
-    } catch (e) {
-      console.error("[Wardrobe] rotate preview failed", e);
-    }
+    setCropSelectionIndex(null);
+    setReprocessIndex(completedIndex);
+    toast({ title: "衣物范围已确认", description: "正在自动开始智能抠图" });
+    setAutoProcessAfterCorrection(true);
   };
 
   /**
@@ -330,14 +319,15 @@ export default function Wardrobe() {
       return;
     }
 
-    if (correctionQueue.length > 0 || straightenIndex !== null || perspectiveIndex !== null) {
-      const nextIndex = correctionQueue[0] ?? straightenIndex ?? perspectiveIndex;
-      if (nextIndex !== null && nextIndex !== undefined) setStraightenIndex(nextIndex);
-      toast({ title: "请先完成方向校正", description: "确认衣物方向和歪斜后再抠图" });
+    if (reprocessIndex === null && (correctionQueue.length > 0 || cropSelectionIndex !== null)) {
+      const nextIndex = correctionQueue[0] ?? cropSelectionIndex;
+      if (nextIndex !== null && nextIndex !== undefined) setCropSelectionIndex(nextIndex);
+      toast({ title: "请先选择衣物范围", description: "确认有效衣物区域后再开始抠图" });
       return;
     }
 
     const total = uploadedPreviews.length;
+    setPreparedPreviews([...uploadedPreviews]);
     const modelDownloaded = localStorage.getItem("ai_model_downloaded_v170_quint8") === "true";
 
     if (!modelDownloaded) {
@@ -349,10 +339,16 @@ export default function Wardrobe() {
     setIsProcessing(true);
     setProcessingIndex(0);
     setModelProgress({ pct: 0, stage: "正在缩放和读取图片..." });
-    const results: Array<{ url: string; transparentUrl?: string }> = [];
+    const results: Array<{ url: string; transparentUrl?: string }> = reprocessIndex === null
+      ? Array.from({ length: total }, () => ({ url: "", transparentUrl: undefined }))
+      : [...processingResults];
+    while (results.length < total) results.push({ url: "", transparentUrl: undefined });
+    const indexesToProcess = reprocessIndex === null
+      ? Array.from({ length: total }, (_, index) => index)
+      : [reprocessIndex];
 
     try {
-      for (let i = 0; i < total; i++) {
+      for (const i of indexesToProcess) {
         setProcessingIndex(i);
         try {
           const r = await processClothingImage(uploadedPreviews[i], {
@@ -365,6 +361,7 @@ export default function Wardrobe() {
                 "裁剪": "正在裁掉透明留白...",
                 "标准化": "正在整理衣物尺寸和位置...",
                 "白底": "正在生成衣橱展示图...",
+                "智能优化": "检测到复杂背景，正在自动比较更干净的结果...",
               };
               setModelProgress((prev) => ({ ...prev, stage: stageLabel[stage] || stage }));
             },
@@ -390,7 +387,7 @@ export default function Wardrobe() {
           if (!modelDownloaded) {
             safeSetItem("ai_model_downloaded_v170_quint8", "true");
           }
-          results.push({ url: r.whiteBgUrl, transparentUrl: r.transparentUrl });
+          results[i] = { url: r.whiteBgUrl, transparentUrl: r.transparentUrl };
         } catch (err: any) {
           console.error(`处理失败 [${i + 1}/${total}]:`, err);
           toast({
@@ -398,7 +395,7 @@ export default function Wardrobe() {
             description: err instanceof Error ? err.message : "请重试",
             variant: "destructive",
           });
-          results.push({ url: "", transparentUrl: undefined });
+          if (reprocessIndex === null) results[i] = { url: "", transparentUrl: undefined };
         }
       }
     } catch (outerErr) {
@@ -415,28 +412,28 @@ export default function Wardrobe() {
     setProcessingIndex(-1);
     setIsProcessing(false);
 
-    const goodResults = results.filter((r) => r.url !== "");
-    if (goodResults.length === 0) {
+    const firstGoodIndex = results.findIndex((result) => result.url !== "");
+    if (firstGoodIndex === -1) {
       toast({ title: "抠图未完成", description: "原图已保留，没有将整张照片加入衣橱，请重试", variant: "destructive" });
       return;
     }
 
-    // AI 抠图完成后，先让用户基于透明衣物轮廓做四角透视；
-    // 透视确认完毕后才进入裁剪队列。
-    setProcessingResults(goodResults);
+    const nextWorkflowIndex = reprocessIndex ?? firstGoodIndex;
+    setReprocessIndex(null);
+    setProcessingResults(results);
     setCroppedFinalUrls([]);
-    setCropQueueIndex(0);
+    setCropQueueIndex(nextWorkflowIndex);
     setUploadedPreviews([]);
-    setEraseCleanupIndex(0);
+    setEraseCleanupIndex(nextWorkflowIndex);
   };
 
   // Once the last correction modal closes, continue the pipeline without
   // making the user hunt for the background-removal button again.
   useEffect(() => {
-    if (!autoProcessAfterCorrection || correctionQueue.length > 0 || straightenIndex !== null || perspectiveIndex !== null) return;
+    if (!autoProcessAfterCorrection || cropSelectionIndex !== null) return;
     setAutoProcessAfterCorrection(false);
     void processImage();
-  }, [autoProcessAfterCorrection, correctionQueue.length, straightenIndex, perspectiveIndex]);
+  }, [autoProcessAfterCorrection, cropSelectionIndex]);
 
   /**
    * 将透明背景的图片合成到纯白画布上，生成电商展示图
@@ -483,13 +480,48 @@ export default function Wardrobe() {
     results: Array<{ url: string; transparentUrl?: string }>
   ) => {
     setProcessingResults(results);
-    const nextIndex = index + 1;
-    if (nextIndex < results.length) {
-      setEraseCleanupIndex(nextIndex);
-      return;
-    }
     setEraseCleanupIndex(null);
-    setPerspectiveIndex(0);
+    setStraightenIndex(index);
+  };
+
+  const backToRangeSelection = (index: number) => {
+    const latestInputs = preparedPreviews.length ? [...preparedPreviews] : [...uploadedPreviews];
+    if (originalPreviews[index]) latestInputs[index] = originalPreviews[index];
+    setAutoProcessAfterCorrection(false);
+    setReprocessIndex(index);
+    setEraseCleanupIndex(null);
+    setStraightenIndex(null);
+    setPerspectiveIndex(null);
+    setBatchClassifyMode(false);
+    setUploadedPreviews(latestInputs);
+    setCorrectionQueue((previous) => previous.includes(index) ? previous : [index, ...previous]);
+    setCropSelectionIndex(index);
+  };
+
+  const finishPostCutoutRotation = (
+    index: number,
+    results: Array<{ url: string; transparentUrl?: string }>
+  ) => {
+    setProcessingResults(results);
+    setStraightenIndex(null);
+    setPerspectiveIndex(index);
+  };
+
+  const applyPostCutoutRotation = async (index: number, rotatedUrl: string) => {
+    setIsProcessing(true);
+    setModelProgress({ pct: 100, stage: "正在生成方向校正后的衣物图片..." });
+    try {
+      const transparentUrl = await normalizeTransparentCanvas(rotatedUrl);
+      const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
+      const nextResults = [...processingResults];
+      nextResults[index] = { url: whiteBgUrl, transparentUrl };
+      finishPostCutoutRotation(index, nextResults);
+    } catch (error) {
+      console.error("[Wardrobe] post-cutout rotation failed", error);
+      toast({ title: "方向校正结果生成失败", description: "请重新调整方向", variant: "destructive" });
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const applyEraseCleanup = async (index: number, erasedUrl: string) => {
@@ -514,15 +546,10 @@ export default function Wardrobe() {
     results: Array<{ url: string; transparentUrl?: string }>
   ) => {
     setProcessingResults(results);
-    const nextIndex = index + 1;
-    if (nextIndex < results.length) {
-      setPerspectiveIndex(nextIndex);
-      return;
-    }
     setPerspectiveIndex(null);
-    setCropQueueIndex(0);
-    setNewImage(results[0].url);
-    currentBatchTransparentRef.current = results[0].transparentUrl;
+    setCropQueueIndex(index);
+    setNewImage(results[index].url);
+    currentBatchTransparentRef.current = results[index].transparentUrl;
     setBatchValidationError("");
     setBatchClassifyMode(true);
   };
@@ -784,16 +811,19 @@ export default function Wardrobe() {
     };
     batchAccumulatorRef.current.push(item);
 
-    const queue = processingResults.filter((r) => r.url !== "");
-    const nextIdx = cropQueueIndex + 1;
+    const nextIdx = correctionQueue[0] ?? -1;
 
-    if (nextIdx < queue.length) {
-      // 抠图前已完成有效范围框选，下一张直接进入分类页面。
+    if (nextIdx !== -1) {
+      // 当前衣物完成后，下一件从范围选择开始走完整链路。
       setCropQueueIndex(nextIdx);
-      setNewImage(queue[nextIdx].url);
-      currentBatchTransparentRef.current = queue[nextIdx].transparentUrl;
+      setNewImage("");
+      currentBatchTransparentRef.current = undefined;
+      setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes("");
+      setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewColor(""); setNewScene([]); setNewPurchaseDate("");
       setBatchValidationError("");
-      setBatchClassifyMode(true);
+      setBatchClassifyMode(false);
+      setUploadedPreviews(preparedPreviews.length ? [...preparedPreviews] : [...originalPreviews]);
+      setCropSelectionIndex(nextIdx);
       setIsUploading(false);
     } else {
       // 全部完成 → 批量保存
@@ -938,7 +968,7 @@ export default function Wardrobe() {
   };
 
   const resetForm = () => {
-    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setEraseCleanupIndex(null); setPerspectiveIndex(null); setBatchClassifyMode(false); setBatchValidationError(""); setShowAdd(false);
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setOriginalPreviews([]); setPreparedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setReprocessIndex(null); setCropSelectionIndex(null); setStraightenIndex(null); setEraseCleanupIndex(null); setPerspectiveIndex(null); setBatchClassifyMode(false); setBatchValidationError(""); setShowAdd(false);
   };
 
   const handleDelete = (id: string) => { setShowDeleteConfirm(id); };
@@ -1002,8 +1032,9 @@ export default function Wardrobe() {
           {batchClassifyMode && (
             <div className="flex items-center justify-between mb-2 -mt-0.5">
               <div className="flex items-center gap-2">
+                <button type="button" onClick={() => { setBatchClassifyMode(false); setPerspectiveIndex(cropQueueIndex); }} className="btn-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回四角透视"><ArrowLeft size={16} /></button>
                 <span className="text-[10px] bg-primary/10 text-primary rounded-md px-2 py-0.5 font-medium">
-                  第 {cropQueueIndex + 1}/{processingResults.filter((r) => r.url !== "").length} 张
+                  第 {cropQueueIndex + 1}/{originalPreviews.length || processingResults.length} 张
                 </span>
                 <span className="text-[10px] text-muted-foreground">填写分类后点击「确认，下一张」</span>
               </div>
@@ -1079,27 +1110,6 @@ export default function Wardrobe() {
                   <CachedImage src={src} alt={`上传 ${idx + 1}`} className="w-full h-full object-cover" />
                   <button onClick={() => removePreview(idx)} className="absolute top-0 right-0 rounded-full bg-destructive/80 p-0.5" title="删除">
                     <X size={8} className="text-destructive-foreground" />
-                  </button>
-                  <button
-                    onClick={() => rotatePreview(idx, -90)}
-                    className="absolute bottom-0 left-0 rounded-full bg-black/50 p-0.5 hover:bg-black/70"
-                    title="逆时针旋转 90°"
-                  >
-                    <RotateCcw size={10} className="text-white" />
-                  </button>
-                  <button
-                    onClick={() => setStraightenIndex(idx)}
-                    className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded-full bg-amber-500/90 p-0.5 hover:bg-amber-500"
-                    title="微调歪斜角度"
-                  >
-                    <SlidersHorizontal size={10} className="text-white" />
-                  </button>
-                  <button
-                    onClick={() => rotatePreview(idx, 90)}
-                    className="absolute bottom-0 right-0 rounded-full bg-black/50 p-0.5 hover:bg-black/70"
-                    title="顺时针旋转 90°"
-                  >
-                    <RotateCw size={10} className="text-white" />
                   </button>
                 </div>
               ))}
@@ -1541,40 +1551,54 @@ export default function Wardrobe() {
         />
       )}
 
-      {/* AI 抠图后先手动擦除误保留的其他衣物，再做四角透视。 */}
+      {cropSelectionIndex !== null && uploadedPreviews[cropSelectionIndex] && (
+        <RangeCropModal
+          key={`range-${cropSelectionIndex}`}
+          imageUrl={uploadedPreviews[cropSelectionIndex]}
+          onApply={(url) => {
+            setUploadedPreviews((prev) => {
+              const next = [...prev];
+              next[cropSelectionIndex] = url;
+              return next;
+            });
+            continueCropSelectionFlow(cropSelectionIndex);
+          }}
+          onCancel={() => continueCropSelectionFlow(cropSelectionIndex)}
+          onBack={() => { setAutoProcessAfterCorrection(false); setCropSelectionIndex(null); }}
+        />
+      )}
+
+      {/* AI 抠图后先手动擦除，再校正方向，最后做四角透视。 */}
       {eraseCleanupIndex !== null && processingResults[eraseCleanupIndex]?.transparentUrl && (
         <EraseCleanupModal
+          key={`erase-${eraseCleanupIndex}`}
           imageUrl={processingResults[eraseCleanupIndex].transparentUrl!}
           currentIndex={eraseCleanupIndex}
           totalCount={processingResults.length}
           onApply={(url) => void applyEraseCleanup(eraseCleanupIndex, url)}
           onSkip={() => finishEraseCleanup(eraseCleanupIndex, processingResults)}
+          onBack={() => backToRangeSelection(eraseCleanupIndex)}
         />
       )}
 
-      {/* AI 抠图后的透视校正 UI：以透明衣物轮廓作为四角参考。 */}
+      {straightenIndex !== null && processingResults[straightenIndex]?.transparentUrl && (
+        <StraightenModal
+          key={`rotate-${straightenIndex}`}
+          imageUrl={processingResults[straightenIndex].transparentUrl!}
+          onApply={(url) => void applyPostCutoutRotation(straightenIndex, url)}
+          onCancel={() => finishPostCutoutRotation(straightenIndex, processingResults)}
+          onBack={() => { setStraightenIndex(null); setEraseCleanupIndex(straightenIndex); }}
+        />
+      )}
+
+      {/* 方向旋转完成后进入四角透视。 */}
       {perspectiveIndex !== null && processingResults[perspectiveIndex]?.transparentUrl && (
         <PerspectiveModal
+          key={`perspective-${perspectiveIndex}`}
           imageUrl={processingResults[perspectiveIndex].transparentUrl!}
           onApply={(url) => void applyPostCutoutPerspective(perspectiveIndex, url)}
           onCancel={() => finishPostCutoutPerspective(perspectiveIndex, processingResults)}
-        />
-      )}
-
-      {straightenIndex !== null && uploadedPreviews[straightenIndex] && (
-        <StraightenModal
-          imageUrl={uploadedPreviews[straightenIndex]}
-          onApply={(url) => {
-            setUploadedPreviews((prev) => {
-              const next = [...prev];
-              next[straightenIndex] = url;
-              return next;
-            });
-            continueCorrectionFlow(straightenIndex);
-          }}
-          onCancel={() => {
-            continueCorrectionFlow(straightenIndex);
-          }}
+          onBack={() => { setPerspectiveIndex(null); setStraightenIndex(perspectiveIndex); }}
         />
       )}
 

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Loader2, RotateCcw, ScanLine } from "lucide-react";
+import { ArrowLeft, Loader2, RotateCcw, ScanLine } from "lucide-react";
 import { loadImageElement, perspectiveTransform } from "@/lib/imagePreprocess";
 
 type Pt = { x: number; y: number }; // percentage 0..1 relative to displayed image
@@ -8,6 +8,7 @@ interface PerspectiveModalProps {
   imageUrl: string;
   onApply: (dataUrl: string) => void;
   onCancel: () => void;
+  onBack: () => void;
 }
 
 /**
@@ -15,7 +16,7 @@ interface PerspectiveModalProps {
  * 点击「应用拉直」用纯前端 homography 把斜拍梯形拉成平铺矩形。
  * 全程本地、免费、无依赖。
  */
-export default function PerspectiveModal({ imageUrl, onApply, onCancel }: PerspectiveModalProps) {
+export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack }: PerspectiveModalProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   // 初始四角放在图片内缩一点的位置，方便用户拖到衣物边角
   const [pts, setPts] = useState<Pt[]>([
@@ -74,6 +75,7 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel }: Perspe
         <div className="rounded-[24px] bg-background p-4 shadow-2xl">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-2.5">
+              <button type="button" onClick={onBack} className="btn-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回方向旋转"><ArrowLeft size={18} /></button>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><ScanLine size={18} /></span>
               <div>
                 <h2 className="text-base font-semibold text-foreground">四角透视校正</h2>

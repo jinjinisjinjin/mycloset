@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Eraser, Loader2, Paintbrush, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eraser, Loader2, Paintbrush, RotateCcw } from "lucide-react";
 
 interface EraseCleanupModalProps {
   imageUrl: string;
@@ -7,11 +7,12 @@ interface EraseCleanupModalProps {
   totalCount: number;
   onApply: (dataUrl: string) => void;
   onSkip: () => void;
+  onBack: () => void;
 }
 
 const BRUSH_SIZES = [24, 48, 84];
 
-export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, onApply, onSkip }: EraseCleanupModalProps) {
+export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, onApply, onSkip, onBack }: EraseCleanupModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef({ x: 0, y: 0 });
@@ -115,6 +116,7 @@ export default function EraseCleanupModal({ imageUrl, currentIndex, totalCount, 
           <header className="flex items-start justify-between gap-3 border-b px-4 py-3.5">
             <div>
               <div className="flex items-center gap-2">
+                <button type="button" onClick={onBack} className="btn-icon flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回范围选择"><ArrowLeft size={17} /></button>
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary"><Eraser size={17} /></span>
                 <h2 className="text-base font-semibold text-neutral-900">擦除多余部分</h2>
               </div>

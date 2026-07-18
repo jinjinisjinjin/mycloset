@@ -16,7 +16,7 @@
  * 容错: AI 抠图失败 → flood fill 去白底 → bbox 裁剪
  */
 
-import { preprocessImage } from "./imagePreprocess";
+import { preprocessImage, rotateImage, rotateTransparentImage } from "./imagePreprocess";
 import { removeWhiteBackground } from "./removeBg";
 
 export interface ProcessResult {
@@ -58,6 +58,11 @@ export async function processClothingImage(
     console.log("[processClothing] starting AI removeBackground...");
     transparentUrl = await aiRemoveBg(preprocessed, options.onModelProgress);
     await assertUsefulCutout(transparentUrl);
+    try {
+      transparentUrl = await improveWeakCutout(preprocessed, transparentUrl, options);
+    } catch (qualityError) {
+      console.warn("[processClothing] quality optimization skipped", qualityError);
+    }
     console.log("[processClothing] AI removeBackground done, len:", transparentUrl.length);
   } catch (err) {
     console.warn("[processClothing] AI抠图失败，启用 flood fill 去白底", err);
@@ -106,6 +111,142 @@ export async function processClothingImage(
   }
 
   return { transparentUrl: normalized, whiteBgUrl };
+}
+
+type CutoutQuality = {
+  score: number;
+  needsRetry: boolean;
+  foregroundRatio: number;
+  borderRatio: number;
+  significantComponents: number;
+};
+
+/**
+ * Lightweight local quality gate. It does not try to understand clothing;
+ * it only spots common failure signatures: almost the whole crop being kept,
+ * foreground glued to the frame, or several large disconnected remnants.
+ */
+async function analyzeCutoutQuality(dataUrl: string): Promise<CutoutQuality> {
+  const image = await loadImage(dataUrl);
+  const maxSide = 192;
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0, width, height);
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const mask = new Uint8Array(width * height);
+  let foreground = 0;
+  let borderForeground = 0;
+  let borderPixels = 0;
+  const borderWidth = Math.max(2, Math.round(Math.min(width, height) * 0.025));
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const isForeground = rgba[index * 4 + 3] > 24;
+      mask[index] = isForeground ? 1 : 0;
+      if (isForeground) foreground++;
+      const isBorder = x < borderWidth || y < borderWidth || x >= width - borderWidth || y >= height - borderWidth;
+      if (isBorder) {
+        borderPixels++;
+        if (isForeground) borderForeground++;
+      }
+    }
+  }
+
+  const foregroundRatio = foreground / Math.max(1, width * height);
+  const borderRatio = borderForeground / Math.max(1, borderPixels);
+  const visited = new Uint8Array(mask.length);
+  const componentSizes: number[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || visited[start]) continue;
+    visited[start] = 1;
+    stack.push(start);
+    let size = 0;
+    while (stack.length) {
+      const current = stack.pop()!;
+      size++;
+      const x = current % width;
+      const y = Math.floor(current / width);
+      const neighbours = [current - 1, current + 1, current - width, current + width];
+      for (let n = 0; n < neighbours.length; n++) {
+        const next = neighbours[n];
+        if (next < 0 || next >= mask.length || visited[next] || !mask[next]) continue;
+        const nx = next % width;
+        const ny = Math.floor(next / width);
+        if (Math.abs(nx - x) + Math.abs(ny - y) !== 1) continue;
+        visited[next] = 1;
+        stack.push(next);
+      }
+    }
+    componentSizes.push(size);
+  }
+  componentSizes.sort((a, b) => b - a);
+  const significantComponents = componentSizes.filter((size) => size >= Math.max(24, foreground * 0.035)).length;
+  const largestShare = foreground > 0 ? (componentSizes[0] || 0) / foreground : 0;
+
+  let score = 100;
+  if (foregroundRatio > 0.78) score -= 45;
+  else if (foregroundRatio > 0.68) score -= 24;
+  else if (foregroundRatio < 0.025) score -= 50;
+  else if (foregroundRatio < 0.06) score -= 18;
+  score -= Math.min(35, borderRatio * 70);
+  score -= Math.max(0, significantComponents - 1) * 9;
+  if (largestShare < 0.55) score -= 18;
+  score = Math.max(0, Math.round(score));
+
+  return {
+    score,
+    needsRetry: score < 68 || foregroundRatio > 0.72 || borderRatio > 0.28 || significantComponents >= 4,
+    foregroundRatio,
+    borderRatio,
+    significantComponents,
+  };
+}
+
+async function improveWeakCutout(
+  sourceUrl: string,
+  initialUrl: string,
+  options: ProcessOptions
+): Promise<string> {
+  let bestUrl = initialUrl;
+  let bestQuality = await analyzeCutoutQuality(initialUrl);
+  console.info("[processClothing] cutout quality", bestQuality);
+  if (!bestQuality.needsRetry) return bestUrl;
+
+  options.onProgress?.("智能优化");
+  for (const degrees of [90, -90] as const) {
+    try {
+      const rotatedSource = await rotateImage(sourceUrl, degrees);
+      const rotatedCutout = await aiRemoveBg(rotatedSource, options.onModelProgress);
+      await assertUsefulCutout(rotatedCutout);
+      const restoredCutout = await rotateTransparentImage(rotatedCutout, -degrees);
+      const quality = await analyzeCutoutQuality(restoredCutout);
+      console.info(`[processClothing] rotated ${degrees} quality`, quality);
+      if (quality.score > bestQuality.score) {
+        bestQuality = quality;
+        bestUrl = restoredCutout;
+      }
+      if (!quality.needsRetry && quality.score >= 82) break;
+    } catch (error) {
+      console.warn(`[processClothing] rotated ${degrees} retry failed`, error);
+    }
+  }
+  return bestUrl;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("无法读取抠图质量"));
+    image.src = src;
+  });
 }
 
 /**

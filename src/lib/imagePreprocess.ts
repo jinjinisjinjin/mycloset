@@ -168,6 +168,33 @@ export function rotateImage(dataUrl: string, deg: number): Promise<string> {
   });
 }
 
+/** Rotate an already-cut-out PNG without replacing its alpha channel. */
+export function rotateTransparentImage(dataUrl: string, deg: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(rad));
+      const sin = Math.abs(Math.sin(rad));
+      const width = img.width;
+      const height = img.height;
+      const nextWidth = Math.round(width * cos + height * sin);
+      const nextHeight = Math.round(width * sin + height * cos);
+      const canvas = document.createElement("canvas");
+      canvas.width = nextWidth;
+      canvas.height = nextHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.clearRect(0, 0, nextWidth, nextHeight);
+      ctx.translate(nextWidth / 2, nextHeight / 2);
+      ctx.rotate(rad);
+      ctx.drawImage(img, -width / 2, -height / 2);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("transparent rotate failed"));
+    img.src = dataUrl;
+  });
+}
+
 /**
  * Load an image element from a data URL (helper shared by perspective transform).
  */
