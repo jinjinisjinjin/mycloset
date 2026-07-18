@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { resolveImageSrc, LOCAL_PREFIX } from "@/lib/imageCache";
 
 interface LazyImageProps {
   src: string;
@@ -13,6 +14,7 @@ interface LazyImageProps {
  * IntersectionObserver-based lazy image.
  * When `preload` is true, skips the observer and loads immediately.
  * Shows a subtle shimmer placeholder until loaded with fade-in.
+ * 支持本地引用 `local://`（未登录用户图片存 IndexedDB）。
  */
 export default function LazyImage({
   src,
@@ -23,7 +25,9 @@ export default function LazyImage({
 }: LazyImageProps) {
   const [loaded, setLoaded] = useState(false);
   const [inView, setInView] = useState(preload);
+  const [resolvedSrc, setResolvedSrc] = useState<string>("");
   const ref = useRef<HTMLDivElement>(null);
+  const objUrlRef = useRef<string | null>(null);
 
   const onVisible = useCallback(() => setInView(true), []);
 
@@ -47,6 +51,26 @@ export default function LazyImage({
     return () => observer.disconnect();
   }, [rootMargin, onVisible, preload]);
 
+  // 解析本地引用（local:// → IndexedDB Blob 的 ObjectURL）
+  useEffect(() => {
+    let cancelled = false;
+    resolveImageSrc(src).then((resolved) => {
+      if (cancelled) return;
+      if (objUrlRef.current) URL.revokeObjectURL(objUrlRef.current);
+      objUrlRef.current = resolved.startsWith("blob:") ? resolved : null;
+      setResolvedSrc(resolved.startsWith(LOCAL_PREFIX) ? "" : resolved);
+    });
+    return () => {
+      cancelled = true;
+      if (objUrlRef.current) {
+        URL.revokeObjectURL(objUrlRef.current);
+        objUrlRef.current = null;
+      }
+    };
+  }, [src]);
+
+  const effectiveSrc = src.startsWith(LOCAL_PREFIX) ? resolvedSrc : (resolvedSrc || src);
+
   return (
     <div ref={ref} className={`relative overflow-hidden ${className}`}>
       {/* Shimmer placeholder while not loaded */}
@@ -54,9 +78,9 @@ export default function LazyImage({
         <div className="absolute inset-0 bg-secondary/30 animate-pulse rounded-[inherit]" />
       )}
 
-      {inView && (
+      {inView && effectiveSrc && (
         <img
-          src={src}
+          src={effectiveSrc}
           alt={alt}
           loading={preload ? "eager" : "lazy"}
           onLoad={() => setLoaded(true)}
@@ -66,8 +90,8 @@ export default function LazyImage({
         />
       )}
 
-      {/* Placeholder when not yet in view */}
-      {!inView && (
+      {/* Placeholder when not yet in view / 本地引用未解析 */}
+      {(!inView || !effectiveSrc) && (
         <div className="w-full h-full bg-secondary/20 rounded-[inherit]" />
       )}
     </div>

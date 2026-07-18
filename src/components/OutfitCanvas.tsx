@@ -29,7 +29,9 @@ function CroppedImage({ src, alt }: { src: string; alt: string }) {
 }
 
 function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (item: ClothingItem) => void; style: React.CSSProperties }) {
-  const src = item.imageUrl || undefined;
+  // 平铺画布优先使用透明商品图，避免白色方块遮挡搭配背景。
+  // 旧数据没有 transparentUrl 时仍兼容白底 imageUrl。
+  const src = item.transparentUrl || item.imageUrl || undefined;
   return (
     <button
       onClick={() => onClick?.(item)}

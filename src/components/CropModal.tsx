@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef } from "react";
 import { Loader2 } from "lucide-react";
+import { resolveImageSrc, LOCAL_PREFIX } from "@/lib/imageCache";
 
 interface CropModalProps {
   imageUrl: string;
@@ -37,61 +38,68 @@ export default function CropModal({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const img = new Image();
-    img.onload = () => {
-      // 清空 + 绘制原图
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    // 解析本地引用（local:// → IndexedDB Blob 的 ObjectURL），否则用原 URL
+    resolveImageSrc(imageUrl).then((resolvedSrc) => {
+      if (resolvedSrc.startsWith(LOCAL_PREFIX)) return; // 本地缓存缺失
 
-      // 半透明遮罩
-      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const img = new Image();
+      img.onload = () => {
+        // 清空 + 绘制原图
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      // 裁剪区域挖空
-      ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+        // 半透明遮罩
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 绘制裁剪区域内的图片
-      ctx.drawImage(
-        img,
-        rect.x, rect.y, rect.w, rect.h,
-        rect.x, rect.y, rect.w, rect.h
-      );
+        // 裁剪区域挖空
+        ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
 
-      // 裁剪框边框
-      ctx.strokeStyle = "#2563eb";
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+        // 绘制裁剪区域内的图片
+        ctx.drawImage(
+          img,
+          rect.x, rect.y, rect.w, rect.h,
+          rect.x, rect.y, rect.w, rect.h
+        );
 
-      // 裁剪框角标
-      ctx.fillStyle = "#2563eb";
-      const sz = 8;
-      [
-        [rect.x - sz / 2, rect.y - sz / 2, sz, sz],
-        [rect.x + rect.w - sz / 2, rect.y - sz / 2, sz, sz],
-        [rect.x - sz / 2, rect.y + rect.h - sz / 2, sz, sz],
-        [rect.x + rect.w - sz / 2, rect.y + rect.h - sz / 2, sz, sz],
-      ].forEach(([cx, cy, sw, sh]) => {
-        ctx.fillRect(cx, cy, sw, sh);
-      });
+        // 裁剪框边框
+        ctx.strokeStyle = "#2563eb";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
-      // 拖拽手柄（右下角）
-      const handleSize = 24;
-      ctx.fillStyle = "#2563eb";
-      ctx.fillRect(
-        rect.x + rect.w - handleSize / 2,
-        rect.y + rect.h - handleSize / 2,
-        handleSize,
-        handleSize
-      );
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(
-        rect.x + rect.w - handleSize / 2 + 4,
-        rect.y + rect.h - handleSize / 2 + 4,
-        handleSize - 8,
-        handleSize - 8
-      );
-    };
-    img.src = imageUrl;
+        // 裁剪框角标
+        ctx.fillStyle = "#2563eb";
+        const sz = 8;
+        [
+          [rect.x - sz / 2, rect.y - sz / 2, sz, sz],
+          [rect.x + rect.w - sz / 2, rect.y - sz / 2, sz, sz],
+          [rect.x - sz / 2, rect.y + rect.h - sz / 2, sz, sz],
+          [rect.x + rect.w - sz / 2, rect.y + rect.h - sz / 2, sz, sz],
+        ].forEach(([cx, cy, sw, sh]) => {
+          ctx.fillRect(cx, cy, sw, sh);
+        });
+
+        // 拖拽手柄（右下角）
+        const handleSize = 24;
+        ctx.fillStyle = "#2563eb";
+        ctx.fillRect(
+          rect.x + rect.w - handleSize / 2,
+          rect.y + rect.h - handleSize / 2,
+          handleSize,
+          handleSize
+        );
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(
+          rect.x + rect.w - handleSize / 2 + 4,
+          rect.y + rect.h - handleSize / 2 + 4,
+          handleSize - 8,
+          handleSize - 8
+        );
+
+        if (resolvedSrc.startsWith("blob:")) URL.revokeObjectURL(resolvedSrc);
+      };
+      img.src = resolvedSrc;
+    });
   }, [imageUrl, rect]);
 
   useEffect(() => { draw(); }, [draw, rect.x, rect.y, rect.w, rect.h]);

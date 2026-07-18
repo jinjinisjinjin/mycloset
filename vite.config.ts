@@ -14,6 +14,13 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  // The background-removal package resolves its model manifest at runtime.
+  // Keeping it out of Vite's dependency pre-bundle prevents an old cached
+  // package version from continuing to request /models/isnet_quint8 after an
+  // upgrade/downgrade.
+  optimizeDeps: {
+    exclude: ["@imgly/background-removal"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

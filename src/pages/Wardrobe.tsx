@@ -1,16 +1,18 @@
 import { useState, useRef, useEffect } from "react";
 import { processClothingImage } from "@/lib/processClothing";
-import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
+import { Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, RotateCw, RotateCcw, Crop, SlidersHorizontal } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
-import { syncInsert, syncDelete, syncUpdate } from "@/lib/sync";
+import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
 import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
 import { uploadToStorage } from "@/lib/storage";
-import { preprocessImage } from "@/lib/imagePreprocess";
+import { preprocessImage, rotateImage, perspectiveTransform } from "@/lib/imagePreprocess";
 import { useApp } from "@/contexts/AppContext";
 import ItemDetailModal from "@/components/ItemDetailModal";
 import ItemEditModal from "@/components/ItemEditModal";
 import ImageLightbox from "@/components/ImageLightbox";
 import CropModal from "@/components/CropModal";
+import PerspectiveModal from "@/components/PerspectiveModal";
+import StraightenModal from "@/components/StraightenModal";
 import YearMonthPicker from "@/components/YearMonthPicker";
 import { toast } from "@/hooks/use-toast";
 import { safeSetItem } from "@/lib/storageGuard";
@@ -58,6 +60,8 @@ export default function Wardrobe() {
   const [showMatInput, setShowMatInput] = useState(false);
   const [showSceneInput, setShowSceneInput] = useState(false);
   const [uploadedPreviews, setUploadedPreviews] = useState<string[]>([]);
+  const [perspectiveIndex, setPerspectiveIndex] = useState<number | null>(null);
+  const [straightenIndex, setStraightenIndex] = useState<number | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isUploading, setIsUploading] = useState(false); // 防重复点击
   const [processingIndex, setProcessingIndex] = useState(-1);
@@ -87,6 +91,19 @@ export default function Wardrobe() {
   const cropStartRef = useRef({ x: 0, y: 0, rect: { x: 50, y: 50, w: 600, h: 600 } });
   const cropCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // 登录后从云端加载衣橱
+  // syncLoad: 未登录/出错→null，登录但云端空→[]，均不覆盖本地；
+  // 仅登录且有云端数据时覆盖本地 + 持久化
+  useEffect(() => {
+    let cancelled = false;
+    syncLoad().then((cloudItems) => {
+      if (cancelled || !cloudItems || cloudItems.length === 0) return;
+      setItems(cloudItems);
+      saveWardrobe(cloudItems);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
 
   useEffect(() => {
@@ -188,9 +205,15 @@ export default function Wardrobe() {
           reader.readAsDataURL(file);
         })
     );
-    Promise.all(readers).then((results) => {
-      setUploadedPreviews((prev) => [...prev, ...results]);
-    });
+    Promise.all(readers)
+      // Normalize phone EXIF orientation before the user sees correction tools.
+      // This also caps large camera photos before local perspective processing.
+      .then((results) => Promise.all(results.map((result) => preprocessImage(result))))
+      .then((results) => setUploadedPreviews((prev) => [...prev, ...results]))
+      .catch((error) => {
+        console.error("[Wardrobe] upload preview normalization failed", error);
+        toast({ title: "图片读取失败", description: "请重新选择图片", variant: "destructive" });
+      });
   };
 
   const handleMultiImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -240,6 +263,23 @@ export default function Wardrobe() {
     });
   };
 
+  /** Rotate one uploaded preview in place (90° steps) so a sideways/
+   *  tilted garment can be straightened BEFORE AI background removal. */
+  const rotatePreview = async (index: number, deg: number) => {
+    const src = uploadedPreviews[index];
+    if (!src) return;
+    try {
+      const rotated = await rotateImage(src, deg);
+      setUploadedPreviews((prev) => {
+        const next = [...prev];
+        next[index] = rotated;
+        return next;
+      });
+    } catch (e) {
+      console.error("[Wardrobe] rotate preview failed", e);
+    }
+  };
+
   /**
    * 批量处理：AI 抠图 → 逐张裁剪队列
    */
@@ -250,7 +290,7 @@ export default function Wardrobe() {
     }
 
     const total = uploadedPreviews.length;
-    const modelDownloaded = localStorage.getItem("ai_model_downloaded") === "true";
+    const modelDownloaded = localStorage.getItem("ai_model_downloaded_local_v145") === "true";
 
     if (!modelDownloaded) {
       setModelDownloading(true);
@@ -260,8 +300,7 @@ export default function Wardrobe() {
 
     setIsProcessing(true);
     setProcessingIndex(0);
-    const results: string[] = [];
-    const transparentMap = new Map<number, string>();
+    const results: Array<{ url: string; transparentUrl?: string }> = [];
 
     try {
       for (let i = 0; i < total; i++) {
@@ -278,12 +317,16 @@ export default function Wardrobe() {
             },
           });
           if (!modelDownloaded) {
-            safeSetItem("ai_model_downloaded", "true");
+            safeSetItem("ai_model_downloaded_local_v145", "true");
           }
           results.push({ url: r.whiteBgUrl, transparentUrl: r.transparentUrl });
         } catch (err: any) {
           console.error(`处理失败 [${i + 1}/${total}]:`, err);
-          toast({ title: `第 ${i + 1} 张抠图失败，已跳过`, variant: "destructive" });
+          toast({
+            title: `第 ${i + 1} 张抠图失败`,
+            description: err instanceof Error ? err.message : "请重试",
+            variant: "destructive",
+          });
           results.push({ url: "", transparentUrl: undefined });
         }
       }
@@ -303,7 +346,7 @@ export default function Wardrobe() {
 
     const goodResults = results.filter((r) => r.url !== "");
     if (goodResults.length === 0) {
-      toast({ title: "处理失败", description: "所有图片抠图均失败，请重试", variant: "destructive" });
+      toast({ title: "抠图未完成", description: "原图已保留，没有将整张照片加入衣橱，请重试", variant: "destructive" });
       return;
     }
 
@@ -612,7 +655,7 @@ export default function Wardrobe() {
       setItems(updated);
       saveWardrobe(updated);
       allItems.forEach((it) => syncInsert(it).catch(() => {}));
-      allItems.forEach((it) => { if (it.imageUrl) cacheUploadPreview(it.id, it.imageUrl).catch(() => {}); });
+      allItems.forEach((it) => { if (it.imageUrl && !it.imageUrl.startsWith("local://")) cacheUploadPreview(it.id, it.imageUrl).catch(() => {}); });
       toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
       batchAccumulatorRef.current = [];
       setBatchClassifyMode(false);
@@ -731,7 +774,7 @@ export default function Wardrobe() {
       saveWardrobe(updated);
       // Sync to Supabase (best-effort, never blocks)
       syncInsert(item).catch(() => {});
-      cacheUploadPreview(itemId, imageUrl).catch(() => {});
+      if (!imageUrl.startsWith("local://")) cacheUploadPreview(itemId, imageUrl).catch(() => {});
       toast({ title: "✅ 已添加到衣橱" });
       setIsUploading(false);
       resetForm();
@@ -878,10 +921,38 @@ export default function Wardrobe() {
           {uploadedPreviews.length > 0 && (
             <div className="flex gap-1 flex-wrap mb-2">
               {uploadedPreviews.map((src, idx) => (
-                <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-border">
+                <div key={idx} className="relative w-20 h-20 rounded-lg overflow-hidden border border-border">
                   <CachedImage src={src} alt={`上传 ${idx + 1}`} className="w-full h-full object-cover" />
-                  <button onClick={() => removePreview(idx)} className="absolute top-0 right-0 rounded-full bg-destructive/80 p-0.5">
+                  <button
+                    onClick={() => setPerspectiveIndex(idx)}
+                    className="absolute top-0 left-0 rounded-full bg-blue-500/80 p-0.5 hover:bg-blue-500"
+                    title="透视校正（梯形拉直）"
+                  >
+                    <Crop size={10} className="text-white" />
+                  </button>
+                  <button onClick={() => removePreview(idx)} className="absolute top-0 right-0 rounded-full bg-destructive/80 p-0.5" title="删除">
                     <X size={8} className="text-destructive-foreground" />
+                  </button>
+                  <button
+                    onClick={() => rotatePreview(idx, -90)}
+                    className="absolute bottom-0 left-0 rounded-full bg-black/50 p-0.5 hover:bg-black/70"
+                    title="逆时针旋转 90°"
+                  >
+                    <RotateCcw size={10} className="text-white" />
+                  </button>
+                  <button
+                    onClick={() => setStraightenIndex(idx)}
+                    className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded-full bg-amber-500/90 p-0.5 hover:bg-amber-500"
+                    title="微调歪斜角度"
+                  >
+                    <SlidersHorizontal size={10} className="text-white" />
+                  </button>
+                  <button
+                    onClick={() => rotatePreview(idx, 90)}
+                    className="absolute bottom-0 right-0 rounded-full bg-black/50 p-0.5 hover:bg-black/70"
+                    title="顺时针旋转 90°"
+                  >
+                    <RotateCw size={10} className="text-white" />
                   </button>
                 </div>
               ))}
@@ -1296,6 +1367,37 @@ export default function Wardrobe() {
           onCropEnd={handleCropEnd}
           onConfirm={confirmCrop}
           onCancel={cancelCrop}
+        />
+      )}
+
+      {/* 透视校正 UI */}
+      {perspectiveIndex !== null && uploadedPreviews[perspectiveIndex] && (
+        <PerspectiveModal
+          imageUrl={uploadedPreviews[perspectiveIndex]}
+          onApply={(url) => {
+            setUploadedPreviews((prev) => {
+              const next = [...prev];
+              next[perspectiveIndex] = url;
+              return next;
+            });
+            setPerspectiveIndex(null);
+          }}
+          onCancel={() => setPerspectiveIndex(null)}
+        />
+      )}
+
+      {straightenIndex !== null && uploadedPreviews[straightenIndex] && (
+        <StraightenModal
+          imageUrl={uploadedPreviews[straightenIndex]}
+          onApply={(url) => {
+            setUploadedPreviews((prev) => {
+              const next = [...prev];
+              next[straightenIndex] = url;
+              return next;
+            });
+            setStraightenIndex(null);
+          }}
+          onCancel={() => setStraightenIndex(null)}
         />
       )}
 

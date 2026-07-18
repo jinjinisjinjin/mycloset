@@ -35,7 +35,7 @@ export default function WelcomePage() {
   };
 
   return (
-    <div className="min-h-[75vh] px-6 bg-[#F7F7F7] flex flex-col items-center justify-center gap-6">
+    <div className="relative min-h-[75vh] px-6 bg-[#F7F7F7] flex flex-col items-center justify-center gap-6">
       {/* Logo */}
       <div className="w-20 h-20 rounded-2xl overflow-hidden shadow-lg mb-2">
         <img src="/logo.png" alt="穿什么呀" className="w-full h-full object-cover object-center" />
@@ -46,8 +46,11 @@ export default function WelcomePage() {
       <div className="w-full max-w-sm space-y-3 pt-12">
         <button
           onClick={() => navigate("/login")}
-          className="w-full h-12 rounded-xl bg-primary text-white text-sm font-medium flex items-center justify-center gap-2 shadow-sm hover:bg-primary/90 transition-colors"
+          className="relative w-full h-12 rounded-xl bg-primary text-white text-sm font-medium flex items-center justify-center gap-2 shadow-sm hover:bg-primary/90 transition-colors"
         >
+          <div className="absolute -top-[65px] left-[35px] w-[75px] h-[70px] overflow-hidden z-10 pointer-events-none select-none">
+            <img src="/peek-bunny.png" alt="" className="w-[75px] h-auto" />
+          </div>
           <Phone size={18} />
           手机号登录
         </button>
@@ -92,6 +95,20 @@ export default function WelcomePage() {
           <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
         </span>
       </label>
+
+      {/* 页面右上角装饰：拿衣架的兔子 */}
+      <img
+        src="/wardrobe-rabbit.png"
+        alt=""
+        className="fixed top-6 right-6 w-[90px] h-auto opacity-90 pointer-events-none select-none z-20"
+      />
+
+      {/* 页面下方装饰：单张，左右留页边距 */}
+      <img
+        src="/corner-rabbit.png"
+        alt=""
+        className="fixed bottom-4 left-4 right-4 mx-auto w-[320px] h-auto opacity-90 pointer-events-none select-none z-20"
+      />
     </div>
   );
 }

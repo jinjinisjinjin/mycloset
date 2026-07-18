@@ -5,7 +5,7 @@ import {
   loadFavorites, saveFavorites as saveLocalFavorites, FavoriteRecord,
   loadProfile, saveProfile as saveLocalProfile, UserProfile,
 } from "@/lib/store";
-import { cacheImage, ensureCacheSpace, cacheKeyFromUrl } from "@/lib/imageCache";
+import { cacheImage, ensureCacheSpace, cacheKeyFromUrl, getCachedBlob, LOCAL_PREFIX } from "@/lib/imageCache";
 
 // ── 图片存储 ──
 const BUCKET = "clothing-images";
@@ -109,15 +109,56 @@ export async function uploadToStorage(
   itemId: string,
   variant: "main" | "transparent" = "main"
 ): Promise<string> {
+  // 已是云端 URL
   if (base64DataUrl.startsWith("https://") && base64DataUrl.includes("supabase")) {
     return base64DataUrl;
   }
 
-  const match = base64DataUrl.match(/^data:(.*?);base64,(.*)$/);
-  if (!match) {
-    // Not a base64 data URL, return as-is
-    return base64DataUrl;
+  // 本地引用（未登录时存的）：未登录保持引用；已登录解析后上传云端（登录自动把本地图推上云）
+  if (base64DataUrl.startsWith(LOCAL_PREFIX)) {
+    const key = base64DataUrl.slice(LOCAL_PREFIX.length);
+    const { data: session } = await sb.auth.getSession().catch(() => ({ data: {} as any }));
+    if (!session?.session) return base64DataUrl; // 仍未登录 → 保持本地引用
+    const blob = await getCachedBlob(key);
+    if (!blob) return base64DataUrl; // 取不到 → 保留引用
+    const ext = blob.type.includes("png") ? "png" : "jpg";
+    const path = `${itemId}/${variant}.${ext}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
+      upsert: true,
+      contentType: blob.type,
+    });
+    if (error) { console.warn("Storage upload failed:", error.message); return base64DataUrl; }
+    const { data } = sb.storage.from(BUCKET).getPublicUrl(path);
+    cacheImage(cacheKeyFromUrl(data.publicUrl), blob).catch(() => {});
+    return data.publicUrl;
   }
+
+  const match = base64DataUrl.match(/^data:(.*?);base64,(.*)$/);
+  if (!match) return base64DataUrl; // 非 base64 且非云端 → 原样返回
+
+  // 未登录：写入 IndexedDB，返回本地引用（不再让大 base64 进 localStorage JSON）
+  // 与 uploadAvatar 写法一致——直接查 session，不依赖未接线的 isLoggedIn()。
+  const { data: session } = await sb.auth.getSession().catch(() => ({ data: {} as any }));
+  if (!session?.session) {
+    try {
+      const mime = match[1];
+      const base64 = match[2];
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime });
+      const key = `local_${itemId}_${variant}`;
+      await ensureCacheSpace(blob.size);
+      await cacheImage(key, blob);
+      console.log("[uploadToStorage] 未登录，图片存 IndexedDB，返回本地引用:", key);
+      return `${LOCAL_PREFIX}${key}`;
+    } catch (e) {
+      console.warn("[uploadToStorage] IndexedDB 写入失败，回退 base64:", e);
+      return base64DataUrl;
+    }
+  }
+
+  // 已登录：上传云端（原有逻辑）
   const mime = match[1];
   const base64 = match[2];
   const ext = mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : "png";

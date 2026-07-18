@@ -1,15 +1,22 @@
 /**
  * Wardrobe localStorage ↔ Supabase sync bridge.
  * Only syncs when user is logged in — user_id scoped.
+ *
+ * 双表收敛：衣橱主表 = clothing_items（含结构化列 + data JSONB）。
+ * - 结构化列供 recommend-outfit Edge Function 做 SQL 筛选
+ * - data JSONB 存完整 ClothingItem 对象，供登录后从云端还原
+ * - wardrobe 表不再用于衣橱读写（storage.ts 的 getWardrobe/restoreCloudToLocal
+ *   仍读 wardrobe 表，属待清理的死代码）
  */
 
 import { sb } from "@/lib/supabase";
 import type { ClothingItem } from "@/lib/store";
 import { saveWardrobe, loadWardrobe, loadSettings } from "@/lib/store";
+import { safeSetItem } from "@/lib/storageGuard";
 
 async function currentUserId(): Promise<string | null> {
   try {
-    const { data } = await supabase.auth.getSession();
+    const { data } = await sb.auth.getSession();
     return data.session?.user?.id ?? null;
   } catch { return null; }
 }
@@ -52,6 +59,7 @@ export async function syncInsert(item: ClothingItem): Promise<string | null> {
     material: guessMat(item), style: guessStyle(item),
     season: guessSeason(item), image_url: item.imageUrl || "",
     name: item.name || null, price: item.price || null,
+    data: item,
   };
   try {
     const { error } = await sb.from("clothing_items").insert(body);
@@ -69,6 +77,7 @@ export async function syncUpdate(item: ClothingItem): Promise<void> {
     material: guessMat(item), style: guessStyle(item),
     season: guessSeason(item), image_url: item.imageUrl || "",
     name: item.name || null, price: item.price || null,
+    data: item,
   };
   try {
     const { error } = await sb.from("clothing_items").update(body).eq("id", item.id).eq("user_id", userId);
@@ -85,4 +94,51 @@ export async function syncDelete(id: string): Promise<void> {
     if (error) console.warn("[sync] delete:", error.message);
     else removeTomb(id);
   } catch (e) { console.warn("[sync] delete err:", e); }
+}
+
+/**
+ * 从云端 clothing_items 表加载当前用户的完整衣橱。
+ * 用 data JSONB 列还原完整 ClothingItem；data 为 null（旧数据）时用结构化列兜底。
+ *
+ * 返回值约定：
+ * - null  = 未登录或出错 → 调用方不应覆盖本地
+ * - 空数组 = 登录但云端为空 → 也不覆盖本地（本地可能有未上传的数据）
+ * - 非空数组 = 登录且有云端数据 → 覆盖本地
+ */
+export async function syncLoad(): Promise<ClothingItem[] | null> {
+  const userId = await currentUserId();
+  if (!userId) return null;
+  try {
+    const { data, error } = await sb.from("clothing_items")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    if (error) { console.warn("[sync] load:", error.message); return null; }
+    if (!data) return null;
+    return data.map(rowToClothingItem);
+  } catch (e) { console.warn("[sync] load err:", e); return null; }
+}
+
+/** 将 clothing_items 行还原为完整 ClothingItem */
+function rowToClothingItem(row: any): ClothingItem {
+  // 优先用 data 列还原完整对象
+  if (row.data && typeof row.data === "object") {
+    return { ...row.data, id: row.id } as ClothingItem;
+  }
+  // 防御性兜底：data 为 null（旧数据 / 未迁移）时用结构化列拼不完整对象
+  return {
+    id: row.id,
+    category: row.category || "其他",
+    imageUrl: row.image_url || "",
+    name: row.name || undefined,
+    price: Number(row.price) || 0,
+    tags: [],
+    tempRange: [10, 25],
+    addedAt: row.created_at || new Date().toISOString(),
+    subCategory: row.sub_category,
+    color: row.color,
+    material: row.material,
+    style: row.style,
+    season: row.season,
+  };
 }

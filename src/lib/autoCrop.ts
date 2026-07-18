@@ -5,6 +5,7 @@
  *
  * Cache: in-memory Map<imageUrl, croppedDataURL> to avoid re-cropping.
  */
+import { resolveImageSrc, LOCAL_PREFIX } from "@/lib/imageCache";
 
 const cropCache = new Map<string, string>();
 
@@ -89,58 +90,65 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
 /**
  * Auto-crop an image URL, returning a cropped data URL.
  * Results cached in-memory per URL – subsequent calls return instantly.
+ * 支持本地引用 `local://`（未登录用户图片存 IndexedDB）。
  */
 export function autoCropImage(imageUrl: string): Promise<string> {
   const cached = cropCache.get(imageUrl);
   if (cached) return Promise.resolve(cached);
 
   return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
+    // 解析本地引用（local:// → IndexedDB Blob 的 ObjectURL），否则用原 URL
+    resolveImageSrc(imageUrl).then((resolvedSrc) => {
+      if (resolvedSrc.startsWith(LOCAL_PREFIX)) { resolve(imageUrl); return; }
 
-    const fallback = () => {
-      cropCache.set(imageUrl, imageUrl);
-      resolve(imageUrl);
-    };
+      const img = new Image();
+      if (!resolvedSrc.startsWith("blob:")) img.crossOrigin = "anonymous"; // blob: 同源无需跨域
 
-    img.onerror = fallback;
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        if (w < 20 || h < 20) { fallback(); return; }
+      const fallback = () => {
+        cropCache.set(imageUrl, imageUrl);
+        resolve(imageUrl);
+      };
 
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) { fallback(); return; }
+      img.onerror = fallback;
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          if (w < 20 || h < 20) { fallback(); return; }
 
-        ctx.drawImage(img, 0, 0);
-        const imageData = ctx.getImageData(0, 0, w, h);
-        const bounds = cropImageData(imageData.data, w, h);
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) { fallback(); return; }
 
-        if (!bounds) { fallback(); return; }
+          ctx.drawImage(img, 0, 0);
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const bounds = cropImageData(imageData.data, w, h);
 
-        const cw = bounds.right - bounds.left + 1;
-        const ch = bounds.bottom - bounds.top + 1;
+          if (!bounds) { fallback(); return; }
 
-        const outCanvas = document.createElement("canvas");
-        outCanvas.width = cw;
-        outCanvas.height = ch;
-        const outCtx = outCanvas.getContext("2d");
-        if (!outCtx) { fallback(); return; }
+          const cw = bounds.right - bounds.left + 1;
+          const ch = bounds.bottom - bounds.top + 1;
 
-        outCtx.drawImage(canvas, bounds.left, bounds.top, cw, ch, 0, 0, cw, ch);
-        const cropped = outCanvas.toDataURL("image/png");
-        cropCache.set(imageUrl, cropped);
-        resolve(cropped);
-      } catch {
-        fallback();
-      }
-    };
+          const outCanvas = document.createElement("canvas");
+          outCanvas.width = cw;
+          outCanvas.height = ch;
+          const outCtx = outCanvas.getContext("2d");
+          if (!outCtx) { fallback(); return; }
 
-    img.src = imageUrl;
+          outCtx.drawImage(canvas, bounds.left, bounds.top, cw, ch, 0, 0, cw, ch);
+          const cropped = outCanvas.toDataURL("image/png");
+          cropCache.set(imageUrl, cropped);
+          if (resolvedSrc.startsWith("blob:")) URL.revokeObjectURL(resolvedSrc);
+          resolve(cropped);
+        } catch {
+          fallback();
+        }
+      };
+
+      img.src = resolvedSrc;
+    });
   });
 }
 

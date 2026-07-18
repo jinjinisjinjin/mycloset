@@ -13,6 +13,9 @@ const STORE_NAME = "images";
 const MAX_CACHE_MB = 50; // 最大缓存 50MB
 const LOW_STORAGE_WARN_MB = 5; // 低于 5MB 触发清理
 
+/** 本地图片引用前缀：未登录用户图片存 IndexedDB，imageUrl 仅保存 `local://<key>` 引用 */
+export const LOCAL_PREFIX = "local://";
+
 interface CacheEntry {
   key: string;       // 缓存键（与云端路径对应）
   blob: Blob;        // 图片二进制
@@ -72,6 +75,38 @@ export async function getCachedImage(key: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** 从缓存读取原始 Blob（不生成 ObjectURL），供上传/绘制使用 */
+export async function getCachedBlob(key: string): Promise<Blob | null> {
+  try {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const store = tx.objectStore(STORE_NAME);
+    const entry = await new Promise<CacheEntry | undefined>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return entry ? entry.blob : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 解析图片源：
+ * - `local://<key>` → 从 IndexedDB 取 Blob 生成 ObjectURL
+ * - 其余（data:/https:）→ 原样返回
+ */
+export async function resolveImageSrc(src: string): Promise<string> {
+  if (src.startsWith(LOCAL_PREFIX)) {
+    const key = src.slice(LOCAL_PREFIX.length);
+    const blob = await getCachedBlob(key);
+    if (blob) return URL.createObjectURL(blob);
+  }
+  return src;
 }
 
 /** 更新访问时间戳 */
