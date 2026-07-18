@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { bboxTrim, normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
-import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2 } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, Lightbulb, BadgeAlert } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
 import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
@@ -107,6 +107,7 @@ export default function Wardrobe() {
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   const [showSuggestDialog, setShowSuggestDialog] = useState(false);
+  const [showPhotoGuide, setShowPhotoGuide] = useState(false);
   const cropStartRef = useRef({ x: 0, y: 0, rect: { x: 50, y: 50, w: 600, h: 600 } });
   const cropCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -553,7 +554,10 @@ export default function Wardrobe() {
     setIsProcessing(true);
     setModelProgress({ pct: 100, stage: "正在生成方向校正后的衣物图片..." });
     try {
-      const transparentUrl = await normalizeTransparentCanvas(rotatedUrl);
+      // Rotation produces a new transparent canvas. Trim that canvas before
+      // standardizing, otherwise every workflow step shrinks the garment again.
+      const trimmedUrl = await bboxTrim(rotatedUrl);
+      const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
       nextResults[index] = { url: whiteBgUrl, transparentUrl };
@@ -604,7 +608,10 @@ export default function Wardrobe() {
     setIsProcessing(true);
     setModelProgress({ pct: 100, stage: "正在重新整理透视校正后的透明衣物..." });
     try {
-      const transparentUrl = await normalizeTransparentCanvas(transformedUrl);
+      // Perspective output may contain large transparent margins. Re-detect the
+      // actual garment bounds so its visual size stays consistent in the grid.
+      const trimmedUrl = await bboxTrim(transformedUrl);
+      const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
       nextResults[index] = { url: whiteBgUrl, transparentUrl };
@@ -1031,6 +1038,19 @@ export default function Wardrobe() {
 
   const availableTags = CATEGORY_TAGS[newCategory] || [];
 
+  const toggleAddPanel = () => {
+    const opening = !showAdd;
+    setShowAdd(opening);
+    if (opening && localStorage.getItem("wardrobe_photo_guide_seen") !== "true") {
+      setShowPhotoGuide(true);
+    }
+  };
+
+  const finishPhotoGuide = () => {
+    safeSetItem("wardrobe_photo_guide_seen", "true");
+    setShowPhotoGuide(false);
+  };
+
   return (
     <div className="app-page app-bottom-space px-3 pt-2 warm-gradient text-base">
       <div className="flex items-center gap-2 mb-3">
@@ -1040,13 +1060,65 @@ export default function Wardrobe() {
             {settings.priceVisible ? `我的衣橱值 ¥${totalSpent.toLocaleString()}` : "我的衣橱值 ***"}
           </span>
         </div>
+        <button type="button" onClick={() => setShowPhotoGuide(true)} className="rounded-full bg-muted/30 p-2 text-foreground/60 transition-transform active:scale-95" aria-label="查看衣物拍摄技巧">
+          <Lightbulb size={16} />
+        </button>
         <button onClick={togglePriceVisible} className={`rounded-full p-2 transition-transform active:scale-95 ${settings.priceVisible ? "bg-muted" : "bg-muted/30"}`}>
           {settings.priceVisible ? <Eye size={16} className="text-foreground/60" /> : <EyeOff size={16} className="text-muted-foreground/50" />}
         </button>
-        <button ref={addBtnRef} onClick={() => setShowAdd(!showAdd)} className={`rounded-full p-2 transition-transform active:scale-95 ${showAdd ? "bg-muted" : "bg-muted/30"}`}>
+        <button ref={addBtnRef} onClick={toggleAddPanel} className={`rounded-full p-2 transition-transform active:scale-95 ${showAdd ? "bg-muted" : "bg-muted/30"}`}>
           <Plus size={16} className="text-foreground/60" />
         </button>
       </div>
+
+      {showPhotoGuide && (
+        <div className="fixed inset-0 z-[420] flex items-center justify-center bg-black/55 px-4 py-5 backdrop-blur-sm">
+          <section role="dialog" aria-modal="true" aria-labelledby="photo-guide-title" className="relative max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-[28px] bg-[#FFFDF8] shadow-2xl">
+            <button type="button" onClick={() => setShowPhotoGuide(false)} className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/5 text-neutral-500" aria-label="关闭拍摄提示">
+              <X size={16} />
+            </button>
+
+            <div className="relative overflow-hidden rounded-t-[28px] bg-[#ECE9E2] px-5 pb-5 pt-6">
+              <div className="absolute -right-3 -top-2 h-24 w-24 rounded-full bg-white/50" />
+              <p className="text-xs font-medium tracking-[0.18em] text-neutral-500">AI 识衣小抄</p>
+              <h2 id="photo-guide-title" className="mt-2 text-[24px] font-bold leading-tight text-neutral-900">拍得好，抠图少烦恼</h2>
+              <p className="mt-2 max-w-[250px] text-xs leading-5 text-neutral-600">上传前花 3 秒看一眼，衣物会更清楚、更规整。</p>
+            </div>
+
+            <div className="space-y-3 p-4">
+              <div className="rounded-2xl border border-[#E3D29F] bg-[#F4E8C4] p-4 text-[#403A2C] shadow-[0_8px_20px_rgba(116,94,39,0.10)]">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#776126]">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#D9BC62] text-[#302812]" aria-label="重要提示">
+                    <BadgeAlert size={14} strokeWidth={2.2} />
+                  </span>
+                  网购衣物优先这样做
+                </div>
+                <p className="mt-2 text-lg font-bold leading-7">直接使用电商商品展示图</p>
+                <p className="mt-1 text-xs leading-5 text-[#6F654F]">图片清楚、光线明亮、版型规整，通常比自己拍摄的照片处理效果更好。</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ["1 件", "一张图只放一件衣物"],
+                  ["摆正", "铺平衣物，正面拍摄"],
+                  ["别斜拍", "镜头与衣物尽量平行"],
+                  ["光线好", "自然明亮，颜色更准确"],
+                  ["有反差", "背景不要和衣物同色"],
+                  ["无遮挡", "袖口、裤脚、裙摆要完整"],
+                ].map(([title, detail]) => (
+                  <div key={title} className="rounded-2xl border border-black/5 bg-white p-3">
+                    <p className="text-sm font-bold text-neutral-800">{title}</p>
+                    <p className="mt-1 text-[11px] leading-4 text-neutral-500">{detail}</p>
+                  </div>
+                ))}
+              </div>
+
+              <p className="px-1 text-center text-[11px] leading-5 text-neutral-400">记住口诀：一图一件、摆正平拍、明亮无遮挡。</p>
+              <button type="button" onClick={finishPhotoGuide} className="h-12 w-full rounded-2xl bg-primary text-sm font-semibold text-primary-foreground shadow-sm">记住啦，开始上传</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Category tabs — light raised style to separate from sub-tags */}
       <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3 scrollbar-hide items-center">

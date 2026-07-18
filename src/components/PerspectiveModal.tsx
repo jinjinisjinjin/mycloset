@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, Loader2, RotateCcw, ScanLine } from "lucide-react";
+import { ArrowLeft, Loader2, RotateCcw } from "lucide-react";
 import { loadImageElement, perspectiveTransform } from "@/lib/imagePreprocess";
 
 type Pt = { x: number; y: number }; // percentage 0..1 relative to displayed image
@@ -72,22 +72,22 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack }
   return (
     <div className="fixed inset-0 z-[100] app-scroll-surface bg-foreground/55 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-[600px] flex-col justify-center gap-3">
-        <div className="rounded-[24px] bg-background p-4 shadow-2xl">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <button type="button" onClick={onBack} className="btn-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回方向旋转"><ArrowLeft size={18} /></button>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><ScanLine size={18} /></span>
-              <div>
-                <h2 className="text-base font-semibold text-foreground">四角透视校正</h2>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">拖动四个圆点贴合衣物外缘，将斜拍形成的梯形拉直。</p>
-              </div>
+        <div className="overflow-hidden rounded-[26px] bg-background shadow-2xl">
+          <header className="border-b px-4 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <button type="button" onClick={onBack} className="btn-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回方向旋转"><ArrowLeft size={17} /></button>
+              <h2 className="min-w-0 flex-1 text-base font-semibold text-foreground">四角透视校正</h2>
+              <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-500">4/4</span>
             </div>
-            <button type="button" onClick={resetPoints} className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-secondary px-2.5 text-xs text-muted-foreground">
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">拖动四个圆点贴合衣物外缘，将斜拍形成的梯形拉直。</p>
+          </header>
+          <div className="flex items-stretch gap-2 px-4 py-3">
+            <div className="min-w-0 flex-1 rounded-xl border border-destructive/15 bg-destructive/5 px-3 py-2.5 text-xs font-medium leading-5 text-destructive">
+              衣物已经正向平铺时无需拖拽。只有斜着拍摄、画面出现梯形变形时才需要调整四角。
+            </div>
+            <button type="button" onClick={resetPoints} className="flex w-[76px] shrink-0 items-center justify-center gap-1 rounded-xl bg-secondary px-2 text-xs text-muted-foreground">
               <RotateCcw size={13} />重置
             </button>
-          </div>
-          <div className="mt-3 rounded-xl border border-destructive/15 bg-destructive/5 px-3 py-2.5 text-xs font-medium leading-5 text-destructive">
-            衣物已经正向平铺时无需拖拽。只有斜着拍摄、画面出现梯形变形时才需要调整四角。
           </div>
         </div>
 

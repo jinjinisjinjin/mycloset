@@ -9,6 +9,9 @@ interface State {
   hasError: boolean;
 }
 
+const MODULE_LOAD_ERROR = /Failed to fetch dynamically imported module|Importing a module script failed|Outdated Optimize Dep/i;
+const MODULE_RELOAD_KEY = "mycloset:module-reload-attempted";
+
 // 捕获任意页面渲染期错误，避免整页白屏，给出可重试的友好提示
 export default class ErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false };
@@ -21,10 +24,17 @@ export default class ErrorBoundary extends Component<Props, State> {
     console.error("ErrorBoundary caught:", error, info);
     // 如果异常发生在模态框生命周期中，避免全局滚动锁永久残留。
     window.requestAnimationFrame(releaseStaleScrollLock);
+
+    // Vite 热更新后旧标签页偶尔仍引用已经失效的依赖文件。此时仅重试 React
+    // 不会更新资源地址，自动完整刷新一次才能恢复；标记用于阻止刷新循环。
+    if (MODULE_LOAD_ERROR.test(error.message) && !sessionStorage.getItem(MODULE_RELOAD_KEY)) {
+      sessionStorage.setItem(MODULE_RELOAD_KEY, "1");
+      window.location.reload();
+    }
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false });
+    window.location.reload();
   };
 
   render() {

@@ -47,16 +47,18 @@ export default function StraightenModal({ imageUrl, onApply, onCancel, onBack }:
     <div className="fixed inset-0 z-[110] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-[560px] flex-col justify-center">
       <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
-        <div className="border-b px-4 py-3.5">
-          <div className="flex items-start gap-2.5">
-            <button type="button" onClick={onBack} className="btn-icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回手动清理"><ArrowLeft size={18} /></button>
-            <div><h3 className="text-base font-semibold text-foreground">方向旋转</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">将衣物调整到便于查看的方向，再进入四角透视。</p></div>
+        <header className="border-b px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={onBack} className="btn-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回手动清理"><ArrowLeft size={17} /></button>
+            <h3 className="min-w-0 flex-1 text-base font-semibold text-foreground">方向旋转</h3>
+            <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-500">3/4</span>
           </div>
+          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">将衣物调整到便于查看的方向，再进入四角透视。</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" disabled={busy} onClick={() => rotateQuarterTurn(-90)} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-secondary text-xs font-medium text-foreground disabled:opacity-50"><RotateCcw size={15} />左转90°</button>
             <button type="button" disabled={busy} onClick={() => rotateQuarterTurn(90)} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-secondary text-xs font-medium text-foreground disabled:opacity-50"><RotateCw size={15} />右转90°</button>
           </div>
-        </div>
+        </header>
 
         <div className="m-3 flex h-[48vh] max-h-[480px] items-center justify-center overflow-hidden rounded-2xl border bg-neutral-50 p-3">
           <div className="relative max-h-full max-w-full">

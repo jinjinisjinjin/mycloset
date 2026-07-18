@@ -13,7 +13,7 @@ interface EraseCleanupModalProps {
 
 const BRUSH_SIZES = [24, 48, 84];
 
-export default function EraseCleanupModal({ imageUrl, restoreImageUrl, currentIndex, totalCount, onApply, onSkip, onBack }: EraseCleanupModalProps) {
+export default function EraseCleanupModal({ imageUrl, restoreImageUrl, onApply, onSkip, onBack }: EraseCleanupModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef({ x: 0, y: 0 });
@@ -129,16 +129,13 @@ export default function EraseCleanupModal({ imageUrl, restoreImageUrl, currentIn
     <div className="fixed inset-0 z-[220] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
       <div className="mx-auto flex min-h-full w-full max-w-xl flex-col justify-center">
         <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
-          <header className="flex items-start justify-between gap-3 border-b px-4 py-3.5">
-            <div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={onBack} className="btn-icon flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回范围选择"><ArrowLeft size={17} /></button>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary"><Eraser size={17} /></span>
-                <h2 className="text-base font-semibold text-neutral-900">擦除多余部分</h2>
-              </div>
-              <p className="mt-1.5 text-xs leading-5 text-neutral-500">用手指涂抹裙子周围误保留的衣物或杂物，不需要处理时可直接跳过。</p>
+          <header className="border-b px-4 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <button type="button" onClick={onBack} className="btn-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground" aria-label="返回范围选择"><ArrowLeft size={17} /></button>
+              <h2 className="min-w-0 flex-1 text-base font-semibold text-neutral-900">擦除多余部分</h2>
+              <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-500">2/4</span>
             </div>
-            <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-500">{currentIndex + 1}/{totalCount}</span>
+            <p className="mt-1.5 text-xs leading-5 text-neutral-500">用手指涂抹裙子周围误保留的衣物或杂物，不需要处理时可直接跳过。</p>
           </header>
 
           <div className="p-3">

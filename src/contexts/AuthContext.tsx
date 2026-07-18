@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
 import { User, Session } from "@supabase/supabase-js";
-import { sb, saveAccount } from "@/lib/supabase";
+import { sb, removeAccount, saveAccount } from "@/lib/supabase";
 import { setActiveProfileId } from "@/lib/store";
 import { syncProfileOnLogin } from "@/lib/profileSync";
 
@@ -15,7 +15,7 @@ interface AuthState {
 
 interface AuthContextValue extends AuthState {
   login: (phone: string) => Promise<{ ok: boolean; error?: string }>;
-  verify: (phone: string, code: string) => Promise<{ ok: boolean; error?: string }>;
+  verify: (phone: string, code: string, rememberAccount?: boolean) => Promise<{ ok: boolean; error?: string }>;
   sendEmailCode: (email: string) => Promise<{ ok: boolean; error?: string }>;
   verifyEmailCode: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
   loginWithWechat: () => Promise<{ ok: boolean; error?: string }>;
@@ -96,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // 验证（走自建阿里云短信通道：用 code 换取 Supabase 登录态）
-  const verify = async (phone: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+  const verify = async (phone: string, code: string, rememberAccount = false): Promise<{ ok: boolean; error?: string }> => {
     try {
       const full = phone.startsWith("+") ? phone : `+86${phone}`;
       const { data, error } = await sb.functions.invoke("verify-sms-code", {
@@ -112,7 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (setErr) return { ok: false, error: setErr.message };
 
       // 记录本地账号；登录态同步交给 onAuthStateChange → applySession
-      saveAccount(full);
+      if (rememberAccount) saveAccount(full);
+      else removeAccount(full);
       await refresh();
       return { ok: true };
     } catch (e: any) {

@@ -400,7 +400,7 @@ export function bboxTrim(transparentDataUrl: string): Promise<string> {
 export function normalizeTransparentCanvas(
   transparentDataUrl: string,
   size = 1024,
-  contentRatio = 0.82
+  contentRatio = 0.88
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();

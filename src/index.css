@@ -88,6 +88,8 @@
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: clip;
+    /* 普通页面必须交给窗口纵向滚动；防止局部样式再次误锁整页。 */
+    overflow-y: visible !important;
     touch-action: pan-y;
   }
 

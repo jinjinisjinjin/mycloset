@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, X, ChevronDown } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone, loadSavedAccounts, removeAccount, type SavedAccount } from "@/lib/supabase";
 import { toast } from "@/hooks/use-toast";
@@ -8,8 +8,14 @@ import { toast } from "@/hooks/use-toast";
 // 邮箱登录暂不对用户开放；保留实现，后续配置正式 SMTP 后可快速恢复。
 const EMAIL_LOGIN_ENABLED = false;
 
-export default function LoginPage() {
+interface LoginPageProps {
+  agreementAccepted?: boolean;
+  onBack?: () => void;
+}
+
+export default function LoginPage({ agreementAccepted = false, onBack }: LoginPageProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, verify, sendEmailCode, verifyEmailCode, loading, loginWithWechat } = useAuth();
 
   const [authMode, setAuthMode] = useState<"phone" | "email">("phone");
@@ -20,7 +26,9 @@ export default function LoginPage() {
   const [countdown, setCountdown] = useState(0);
   const [sendingCode, setSendingCode] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [agreed, setAgreed] = useState(false);
+  const [agreed, setAgreed] = useState(() => agreementAccepted || Boolean((location.state as { agreementAccepted?: boolean } | null)?.agreementAccepted));
+  const [rememberAccount, setRememberAccount] = useState(false);
+  const [useOtherPhone, setUseOtherPhone] = useState(false);
   const [error, setError] = useState("");
   const [wechatLoading, setWechatLoading] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
@@ -45,7 +53,14 @@ export default function LoginPage() {
 
   // Load saved accounts on mount and when returning from login
   useEffect(() => {
-    setSavedAccounts(loadSavedAccounts());
+    const accounts = loadSavedAccounts();
+    setSavedAccounts(accounts);
+    if (accounts.length > 0) {
+      setPhone(accounts[0].phone.replace(/^\+86/, ""));
+      setRememberAccount(true);
+    } else {
+      setUseOtherPhone(true);
+    }
   }, []);
 
   // Close dropdown on outside click
@@ -71,17 +86,28 @@ export default function LoginPage() {
     setCode("");
     setError("");
     setShowAccountDropdown(false);
+    setUseOtherPhone(false);
+    setRememberAccount(true);
   };
 
-  const handleRemoveAccount = (phone: string, e: React.MouseEvent) => {
+  const handleRemoveAccount = (savedPhone: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    removeAccount(phone);
-    setSavedAccounts(loadSavedAccounts());
+    removeAccount(savedPhone);
+    const remaining = loadSavedAccounts();
+    setSavedAccounts(remaining);
+    if (savedPhone.replace(/^\+86/, "") === phone) {
+      if (remaining.length > 0) setPhone(remaining[0].phone.replace(/^\+86/, ""));
+      else {
+        setPhone("");
+        setUseOtherPhone(true);
+        setRememberAccount(false);
+      }
+    }
   };
 
   const handleSendCode = async () => {
     const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-    if (authMode === "phone" && phone.length !== 11) {
+    if (authMode === "phone" && !/^1[3-9]\d{9}$/.test(phone)) {
       setError("请输入正确的手机号");
       return;
     }
@@ -113,7 +139,7 @@ export default function LoginPage() {
     setError("");
     setVerifying(true);
     const result = authMode === "phone"
-      ? await verify(phone.startsWith("+") ? phone : `+86${phone}`, code)
+      ? await verify(phone.startsWith("+") ? phone : `+86${phone}`, code, rememberAccount)
       : await verifyEmailCode(email, code);
     setVerifying(false);
     if (result.ok) {
@@ -140,8 +166,8 @@ export default function LoginPage() {
   };
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const identityValid = authMode === "phone" ? phone.length === 11 : emailValid;
-  const canSubmit = identityValid && code.length >= 4 && agreed;
+  const identityValid = authMode === "phone" ? /^1[3-9]\d{9}$/.test(phone) : emailValid;
+  const canSubmit = identityValid && code.length === 6 && agreed;
 
   const switchMode = (mode: "phone" | "email") => {
     if (mode === authMode) return;
@@ -154,13 +180,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="app-page px-4 pt-4 pb-[env(safe-area-inset-bottom,0px)] bg-[#F7F7F7] flex flex-col">
+    <div className="app-page app-bottom-space relative px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] bg-[#F7F7F7] flex flex-col">
       {/* Top bar */}
-      <div className="flex items-center mb-6">
-        <button onClick={() => navigate("/")} className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10">
+      <div className="flex items-center mb-3">
+        <button onClick={() => onBack ? onBack() : navigate("/")} className="btn-icon w-10 h-10 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10" aria-label="返回登录方式">
           <ChevronLeft size={18} />
         </button>
-        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-8 pointer-events-none">登录 / 注册</h1>
+        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-10 pointer-events-none">手机号登录</h1>
+      </div>
+
+      <div className="mb-6 flex flex-col items-center gap-2">
+        <div className="h-14 w-14 overflow-hidden rounded-2xl bg-white shadow-md">
+          <img src="/logo.png" alt="穿什么呀" className="h-full w-full object-cover" />
+        </div>
+        <p className="text-sm font-semibold text-foreground">穿什么呀</p>
+        <p className="text-xs text-muted-foreground">登录后同步你的专属衣橱</p>
       </div>
 
       {EMAIL_LOGIN_ENABLED && (
@@ -171,7 +205,7 @@ export default function LoginPage() {
       )}
 
       {/* Saved accounts — dropdown from phone input */}
-      {authMode === "phone" && savedAccounts.length > 0 && !codeSent && (
+      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && (
         <div className="mb-3 relative" ref={dropdownRef}>
           {/* Phone input with dropdown toggle */}
           <div
@@ -182,8 +216,9 @@ export default function LoginPage() {
               <span className="text-sm text-muted-foreground w-12">+86</span>
               <input
                 type="tel"
-                value={phone}
+                value={phone ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : ""}
                 readOnly
+                aria-label="最近登录手机号"
                 className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent cursor-pointer pointer-events-none"
               />
               {showAccountDropdown ? (
@@ -209,7 +244,8 @@ export default function LoginPage() {
                   <span className="flex-1 text-left text-sm text-foreground">{maskPhone(acct.phone)}</span>
                   <button
                     onClick={(e) => handleRemoveAccount(acct.phone, e)}
-                    className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:bg-red-50 hover:text-red-400"
+                    className="btn-icon w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-red-50 hover:text-red-400"
+                    aria-label={`删除账号 ${maskPhone(acct.phone)}`}
                   >
                     <X size={12} />
                   </button>
@@ -221,6 +257,8 @@ export default function LoginPage() {
                 onClick={() => {
                   setShowAccountDropdown(false);
                   setPhone("");
+                  setUseOtherPhone(true);
+                  setRememberAccount(false);
                 }}
               >
                 <div className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0">
@@ -234,7 +272,7 @@ export default function LoginPage() {
       )}
 
       {/* Phone input (no saved accounts or already sending code) */}
-      {authMode === "phone" && !(savedAccounts.length > 0 && !codeSent) && (
+      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent) && (
         <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
           <div className="flex items-center px-4">
             <span className="text-sm text-muted-foreground w-12">+86</span>
@@ -243,6 +281,7 @@ export default function LoginPage() {
               value={phone}
               onChange={handlePhoneChange}
               placeholder="请输入手机号"
+              readOnly={codeSent}
               className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent"
               autoFocus
             />
@@ -264,13 +303,20 @@ export default function LoginPage() {
         </div>
       )}
 
+      {authMode === "phone" && !codeSent && (
+        <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
+          记住此账号（仅保存在本机）
+        </label>
+      )}
+
       {/* Send code */}
       {!codeSent ? (
         <button
           onClick={handleSendCode}
-          disabled={!identityValid || sendingCode || countdown > 0}
+          disabled={!identityValid || !agreed || sendingCode || countdown > 0}
           className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-            identityValid && !sendingCode && countdown === 0
+            identityValid && agreed && !sendingCode && countdown === 0
               ? "bg-primary text-white hover:bg-primary/90"
               : "bg-neutral-200 text-muted-foreground"
           }`}
@@ -302,6 +348,10 @@ export default function LoginPage() {
           >
             {verifying ? "验证中..." : "登录/注册"}
           </button>
+
+          <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
+            更换手机号
+          </button>
         </>
       )}
 
@@ -330,20 +380,24 @@ export default function LoginPage() {
       </button>
 
       {/* Agreement */}
-      <label className="flex items-center gap-2 cursor-pointer">
+      <div className="flex items-center gap-2">
         <input
+          id="login-agreement"
           type="checkbox"
           checked={agreed}
           onChange={(e) => setAgreed(e.target.checked)}
           className="w-4 h-4 accent-primary rounded"
         />
         <span className="text-xs text-muted-foreground">
-          我已阅读并同意
+          <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
           <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
           和
           <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
         </span>
-      </label>
+      </div>
+
+      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(280px,85vw)] pt-8 opacity-80 pointer-events-none select-none" />
+      <img src="/wardrobe-rabbit.png" alt="" className="absolute right-5 top-5 w-16 opacity-75 pointer-events-none select-none" />
     </div>
   );
 }

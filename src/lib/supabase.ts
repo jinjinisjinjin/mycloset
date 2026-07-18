@@ -31,24 +31,42 @@ export interface SavedAccount {
   lastLoginAt: number; // timestamp
 }
 
+function normalizeChinesePhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, "");
+  const national = digits.startsWith("86") && digits.length === 13 ? digits.slice(2) : digits;
+  return /^1[3-9]\d{9}$/.test(national) ? `+86${national}` : null;
+}
+
 export function loadSavedAccounts(): SavedAccount[] {
   try {
     const data = localStorage.getItem(SAVED_ACCOUNTS_KEY);
     if (!data) return [];
     const arr = JSON.parse(data);
-    return arr.filter((a: any) => a && typeof a.phone === "string" && a.phone.length > 0);
+    if (!Array.isArray(arr)) return [];
+    const unique = new Map<string, SavedAccount>();
+    for (const item of arr) {
+      if (!item || typeof item.phone !== "string") continue;
+      const phone = normalizeChinesePhone(item.phone);
+      if (!phone) continue;
+      const lastLoginAt = Number.isFinite(item.lastLoginAt) ? item.lastLoginAt : 0;
+      const previous = unique.get(phone);
+      if (!previous || lastLoginAt > previous.lastLoginAt) unique.set(phone, { phone, lastLoginAt });
+    }
+    return Array.from(unique.values()).sort((a, b) => b.lastLoginAt - a.lastLoginAt).slice(0, 5);
   } catch {
     return [];
   }
 }
 
 export function saveAccount(phone: string): void {
+  const normalized = normalizeChinesePhone(phone);
+  if (!normalized) return;
   const accounts = loadSavedAccounts();
-  const idx = accounts.findIndex((a) => a.phone === phone);
+  const idx = accounts.findIndex((a) => a.phone === normalized);
   if (idx >= 0) {
     accounts[idx].lastLoginAt = Date.now();
   } else {
-    accounts.push({ phone, lastLoginAt: Date.now() });
+    accounts.push({ phone: normalized, lastLoginAt: Date.now() });
   }
   // 按最近登录排序，最多保留 5 条
   accounts.sort((a, b) => b.lastLoginAt - a.lastLoginAt);
@@ -58,7 +76,8 @@ export function saveAccount(phone: string): void {
 }
 
 export function removeAccount(phone: string): void {
-  const accounts = loadSavedAccounts().filter((a) => a.phone !== phone);
+  const normalized = normalizeChinesePhone(phone);
+  const accounts = loadSavedAccounts().filter((a) => a.phone !== normalized);
   try {
     safeSetItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts));
   } catch { /* 忽略 */ }

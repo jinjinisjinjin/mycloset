@@ -17,7 +17,6 @@ import WelcomePage from "@/pages/WelcomePage";
 const Wardrobe = lazy(() => import("@/pages/Wardrobe"));
 const TodayOutfit = lazy(() => import("@/pages/TodayOutfit"));
 const OutfitCalendar = lazy(() => import("@/pages/OutfitCalendar"));
-const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const WardrobeInsightsPage = lazy(() => import("@/pages/WardrobeInsightsPage"));
 const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
@@ -42,6 +41,12 @@ const AppContent = () => {
   useEffect(() => {
     cleanProfilesOnStartup();
     setQuotaToastHandler((msg) => toast({ title: "⚠️ 存储空间", description: msg }));
+
+    // 页面稳定运行后，允许下一次真正的模块缓存故障自动恢复一次。
+    const stableTimer = window.setTimeout(() => {
+      sessionStorage.removeItem("mycloset:module-reload-attempted");
+    }, 5000);
+    return () => window.clearTimeout(stableTimer);
   }, []);
 
   return (
@@ -51,7 +56,7 @@ const AppContent = () => {
       <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={<WelcomePage />} />
-          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login" element={<WelcomePage />} />
           <Route path="/wardrobe" element={<Wardrobe />} />
           <Route path="/today" element={<TodayOutfit />} />
           <Route path="/calendar" element={<OutfitCalendar />} />
