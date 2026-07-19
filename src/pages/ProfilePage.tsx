@@ -53,7 +53,7 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState<UserProfile>(() => {
     const p = loadProfile();
     if (!p.name || p.name === "自己") p.name = DEFAULT_NAME;
-    if (!p.bio) (p as any).bio = DEFAULT_BIO;
+    if (!p.bio) p.bio = DEFAULT_BIO;
     return p;
   });
   const [editing, setEditing] = useState(false);
@@ -135,7 +135,7 @@ export default function ProfilePage() {
   const refreshProfile = useCallback(async () => {
     const cloud = await loadProfileSynced();
     if (!cloud.name || cloud.name === "自己") cloud.name = DEFAULT_NAME;
-    if (!cloud.bio) (cloud as any).bio = DEFAULT_BIO;
+    if (!cloud.bio) cloud.bio = DEFAULT_BIO;
     setProfile(cloud);
     // update edit state too (for inline editor)
     setEditName(cloud.name || DEFAULT_NAME);
@@ -157,8 +157,14 @@ export default function ProfilePage() {
   const handleSaveEdit = async () => {
     let url = editAvatar;
     if (editAvatar && editAvatar.startsWith("data:")) {
-      url = await uploadAvatar(editAvatar, profile.id);
-      setEditAvatar(url);
+      const uploaded = await uploadAvatar(editAvatar, profile.id);
+      if (uploaded) {
+        url = uploaded;
+        setEditAvatar(uploaded);
+      } else {
+        // 上传失败时保留原头像，不能用空字符串覆盖现有资料。
+        url = profile.avatarUrl || "";
+      }
     }
     const updated: UserProfile = {
       ...profile,

@@ -8,8 +8,11 @@ interface FlatLaySharePosterProps {
   open: boolean;
   onClose: () => void;
   thumbnail?: string;
+  contentKey?: string;
+  preparing?: boolean;
   weather?: { temp: number; desc: string; icon: string };
   scene?: string;
+  outfitStyle?: string;
   season?: string;
 }
 
@@ -19,23 +22,42 @@ export default function FlatLaySharePoster({
   open,
   onClose,
   thumbnail,
+  contentKey = "",
+  preparing = false,
   weather,
   scene,
+  outfitStyle,
   season,
 }: FlatLaySharePosterProps) {
   const posterRef = useRef<HTMLDivElement>(null);
   const [generating, setGenerating] = useState(false);
+  const generatingRef = useRef(false);
   const [imageUrl, setImageUrl] = useState<string>("");
   const [retryCount, setRetryCount] = useState(0);
+  const generatedSignatureRef = useRef("");
   const profile = loadProfile();
 
   const today = new Date();
   const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
   const dateStr = `${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`;
   const dayStr = `周${weekdays[today.getDay()]}`;
+  const posterSignature = JSON.stringify([
+    contentKey,
+    weather?.temp,
+    weather?.desc,
+    weather?.icon,
+    scene,
+    outfitStyle,
+    season,
+    dateStr,
+    profile.name,
+    profile.bio,
+    profile.avatarUrl,
+  ]);
 
   const generateImage = useCallback(async () => {
-    if (!posterRef.current || generating) return;
+    if (!posterRef.current || generatingRef.current) return;
+    generatingRef.current = true;
     setGenerating(true);
     try {
       // 核心：所有图片转 Base64（Blob + HTTP 全覆盖）
@@ -55,20 +77,25 @@ export default function FlatLaySharePoster({
           },
         });
         setImageUrl(dataUrl);
+        generatedSignatureRef.current = posterSignature;
       } finally {
         restore();
       }
     } catch (e) {
       console.error("[SharePoster] 截图失败:", e);
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
-  }, [generating]);
+  }, [posterSignature]);
 
   useEffect(() => {
     if (open) {
+      // 外层画布预览尚未生成时只展示进度，不要把“暂无穿搭图”提前截进海报。
+      if (!thumbnail) return;
+      // 海报所含信息完全一致时复用上一次结果，关闭再打开无需重新截图。
+      if (imageUrl && generatedSignatureRef.current === posterSignature) return;
       setImageUrl("");
-      setRetryCount(0);
       let cancelled = false;
       let attempts = 0;
       const maxAttempts = 3;
@@ -105,7 +132,7 @@ export default function FlatLaySharePoster({
       tryGenerate();
       return () => { cancelled = true; };
     }
-  }, [open, retryCount]);
+  }, [open, retryCount, thumbnail, posterSignature, imageUrl, generateImage]);
 
   const dataUrlToBlob = (url: string): Promise<Blob> =>
     fetch(url).then((r) => r.blob());
@@ -127,9 +154,10 @@ export default function FlatLaySharePoster({
       } else {
         handleSave();
       }
-    } catch (e: any) {
-      if (e?.name !== "AbortError") {
-        console.error("Share failed:", e);
+    } catch (error: unknown) {
+      const aborted = error instanceof DOMException && error.name === "AbortError";
+      if (!aborted) {
+        console.error("Share failed:", error);
         handleSave();
       }
     }
@@ -224,10 +252,8 @@ export default function FlatLaySharePoster({
             </div>
           ) : (
             <div className="mb-3 rounded-2xl bg-[#FAFAFA] h-40 flex flex-col items-center justify-center gap-2">
-              <p className="text-xs text-muted-foreground">暂无穿搭图</p>
-              {generating && (
-                <span className="text-[10px] text-neutral-400">生成中…</span>
-              )}
+              <p className="text-xs text-muted-foreground">{preparing ? "正在生成穿搭预览…" : "暂无穿搭图"}</p>
+              {preparing && <span className="text-[10px] text-neutral-400">图片较多时可能需要几秒</span>}
             </div>
           )}
 
@@ -235,7 +261,7 @@ export default function FlatLaySharePoster({
           {weather && (
             <div className="text-center mb-2">
               <span className="text-xs text-[#888]" style={fangsong}>
-                {weather.icon} {weather.temp}°C{weather.desc ? ` · ${weather.desc}` : ""}{scene ? ` · ${scene}` : ""}
+                {weather.icon} {weather.temp}°C{weather.desc ? ` · ${weather.desc}` : ""}{scene ? ` · ${scene}` : ""}{outfitStyle ? ` · ${outfitStyle}` : ""}
               </span>
             </div>
           )}
@@ -252,7 +278,11 @@ export default function FlatLaySharePoster({
         <div className="mt-4 flex justify-center gap-4">
           {!imageUrl && !generating && (
             <button
-              onClick={() => setRetryCount(c => c + 1)}
+              onClick={() => {
+                generatedSignatureRef.current = "";
+                setImageUrl("");
+                setRetryCount(c => c + 1);
+              }}
               className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95"
             >
               <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">
@@ -263,11 +293,11 @@ export default function FlatLaySharePoster({
           )}
           <button
             onClick={handleShare}
-            disabled={generating || !imageUrl}
+            disabled={preparing || generating || !imageUrl}
             className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95 disabled:opacity-40"
           >
             <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">
-              {generating ? (
+              {preparing || generating ? (
                 <svg className="animate-spin h-5 w-5 text-primary" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" fill="none" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
@@ -281,7 +311,7 @@ export default function FlatLaySharePoster({
 
           <button
             onClick={handleSave}
-            disabled={generating || !imageUrl}
+            disabled={preparing || generating || !imageUrl}
             className="flex flex-col items-center gap-1 text-foreground transition-transform active:scale-95 disabled:opacity-40"
           >
             <div className="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center">

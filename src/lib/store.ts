@@ -189,6 +189,7 @@ export interface OutfitRecord {
   avatarUrl?: string;
   weather?: { temp: number; desc: string; icon: string };
   style?: string;
+  season?: string;
   scene?: OutfitScene;
   thumbnail?: string;
 }
@@ -211,16 +212,17 @@ export function loadFavorites(): FavoriteRecord[] {
     if (!data) {
       data = localStorage.getItem(KEYS._old.FAVORITES);
       if (data) {
-        safeSetItem(newKey, data);
-        localStorage.removeItem(KEYS._old.FAVORITES);
+        if (safeSetItem(newKey, data)) {
+          localStorage.removeItem(KEYS._old.FAVORITES);
+        }
       }
     }
     return data ? JSON.parse(data) : [];
   } catch { return []; }
 }
 
-export function saveFavorites(records: FavoriteRecord[]) {
-  safeSetItem(KEYS._favorites(userScope()), JSON.stringify(records));
+export function saveFavorites(records: FavoriteRecord[]): boolean {
+  return safeSetItem(KEYS._favorites(userScope()), JSON.stringify(records));
 }
 
 export interface UserProfile {
@@ -348,7 +350,7 @@ function pickTemplate(temp: number, weatherCode: number): OutfitTemplate {
 
 // Fuzzy match an item to a template slot
 function fuzzyScore(item: ClothingItem, slot: TemplateSlot): number {
-  const hay = (`${item.name || ""} ${item.category} ${(item.tags || []).join(" ")} ${item.material || ""} ${item.notes || ""} ${(item as any).color || ""}`).toLowerCase();
+  const hay = (`${item.name || ""} ${item.category} ${(item.tags || []).join(" ")} ${item.material || ""} ${item.notes || ""} ${item.color || ""}`).toLowerCase();
   let score = 0;
   const kwOr = slot.keywords;
   for (const kw of kwOr) {
@@ -404,7 +406,7 @@ export function recommendOutfit(wardrobe: ClothingItem[], temp: number, weatherC
   }
   // outer
   if (tmpl.outer) {
-    let outerSlot = { ...tmpl.outer };
+    const outerSlot = { ...tmpl.outer };
     // Weather adjustments on outer keywords
     if (isRain(weatherCode)) outerSlot.keywords = [...outerSlot.keywords, "风衣", "棉", "深"];
     if (isSnow(weatherCode)) outerSlot.keywords = [...outerSlot.keywords, "厚", "羽绒", "棉"];
@@ -413,7 +415,7 @@ export function recommendOutfit(wardrobe: ClothingItem[], temp: number, weatherC
     if (o) result.push(o);
   }
   // shoes
-  let shoeSlot = { ...tmpl.shoes };
+  const shoeSlot = { ...tmpl.shoes };
   if (isSnow(weatherCode)) shoeSlot.keywords = [...shoeSlot.keywords, "靴", "防滑", "加绒"];
   if (isRain(weatherCode)) shoeSlot.keywords = [...shoeSlot.keywords, "防水", "深"];
   const shoe = matchSlot(wardrobe, shoeSlot, used);
@@ -463,8 +465,9 @@ function migrateItems<T>(oldKey: string, newKey: string): T[] | null {
   try {
     const old = localStorage.getItem(oldKey);
     if (old) {
-      safeSetItem(newKey, old);
-      localStorage.removeItem(oldKey);
+      if (safeSetItem(newKey, old)) {
+        localStorage.removeItem(oldKey);
+      }
       return JSON.parse(old) as T[];
     }
   } catch { /* ignore */ }
@@ -482,8 +485,9 @@ export function loadWardrobe(): ClothingItem[] {
   if (!data) {
     data = localStorage.getItem(oldKey);
     if (data) {
-      try { safeSetItem(newKey, data); } catch { /* 迁移失败，跳过 */ }
-      try { localStorage.removeItem(oldKey); } catch { /* ignore */ }
+      if (safeSetItem(newKey, data)) {
+        localStorage.removeItem(oldKey);
+      }
     }
   }
 
@@ -503,12 +507,8 @@ export function loadWardrobe(): ClothingItem[] {
   if (changed) saveWardrobe(items);
   return items;
 }
-export function saveWardrobe(items: ClothingItem[]) {
-  try {
-    safeSetItem(KEYS._wardrobe(userScope()), JSON.stringify(items));
-  } catch (e) {
-    console.warn("saveWardrobe: quota exceeded", e);
-  }
+export function saveWardrobe(items: ClothingItem[]): boolean {
+  return safeSetItem(KEYS._wardrobe(userScope()), JSON.stringify(items));
 }
 
 // Outfits
@@ -519,21 +519,20 @@ export function loadOutfits(): OutfitRecord[] {
   if (!data) {
     data = localStorage.getItem(KEYS._old.OUTFITS);
     if (data) {
-      try { safeSetItem(newKey, data); } catch { /* 迁移失败，跳过 */ }
-      try { localStorage.removeItem(KEYS._old.OUTFITS); } catch { /* ignore */ }
+      if (safeSetItem(newKey, data)) {
+        localStorage.removeItem(KEYS._old.OUTFITS);
+      }
     }
   }
   return data ? JSON.parse(data) : [];
 }
-export function saveOutfits(records: OutfitRecord[]) {
-  try {
-    safeSetItem(KEYS._outfits(userScope()), JSON.stringify(records));
-  } catch (e) {
-    console.warn("saveOutfits: quota exceeded, stripping thumbnails", e);
-    // Fallback: strip thumbnails to reduce size
-    const stripped = records.map(r => ({ ...r, thumbnail: "" }));
-    try { safeSetItem(KEYS._outfits(userScope()), JSON.stringify(stripped)); } catch { /* give up */ }
-  }
+export function saveOutfits(records: OutfitRecord[]): boolean {
+  const key = KEYS._outfits(userScope());
+  if (safeSetItem(key, JSON.stringify(records))) return true;
+
+  // Fallback: thumbnails can be regenerated; preserve the actual outfit records.
+  const stripped = records.map((record) => ({ ...record, thumbnail: "" }));
+  return safeSetItem(key, JSON.stringify(stripped));
 }
 
 // Profiles (multi-character)
@@ -543,7 +542,7 @@ export function loadProfiles(): UserProfile[] {
   const defaultProfile: UserProfile = { id: 'default', name: '自己', height: 170, weight: 60 };
   return [defaultProfile];
 }
-export function saveProfiles(profiles: UserProfile[]) {
+export function saveProfiles(profiles: UserProfile[]): boolean {
   // Strip base64 avatars BEFORE saving — never store them in localStorage
   const stripped = profiles.map(p => {
     if (p.avatarUrl && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
@@ -551,7 +550,7 @@ export function saveProfiles(profiles: UserProfile[]) {
     }
     return p;
   });
-  safeSetItem(KEYS.PROFILES, JSON.stringify(stripped));
+  return safeSetItem(KEYS.PROFILES, JSON.stringify(stripped));
 }
 
 // Settings
@@ -593,8 +592,9 @@ export function loadPosts(): OutfitPost[] {
   if (!data) {
     data = localStorage.getItem(KEYS._old.POSTS);
     if (data) {
-      safeSetItem(newKey, data);
-      localStorage.removeItem(KEYS._old.POSTS);
+      if (safeSetItem(newKey, data)) {
+        localStorage.removeItem(KEYS._old.POSTS);
+      }
     }
   }
   return data ? JSON.parse(data) : [];
@@ -607,12 +607,12 @@ export function savePosts(posts: OutfitPost[]) {
 export function loadProfile(): UserProfile {
   return getActiveProfile();
 }
-export function saveProfile(profile: UserProfile) {
+export function saveProfile(profile: UserProfile): boolean {
   const profiles = loadProfiles();
   const idx = profiles.findIndex(p => p.id === profile.id);
   if (idx >= 0) profiles[idx] = profile;
   else profiles.push(profile);
-  saveProfiles(profiles);
+  return saveProfiles(profiles);
 }
 
 /**

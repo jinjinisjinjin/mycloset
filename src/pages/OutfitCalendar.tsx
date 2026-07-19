@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight, X, MapPin, Plus, Trash2, Heart, CheckSquare } from "lucide-react";
-import { loadOutfits, loadFavorites, type FavoriteRecord, OutfitRecord, ClothingItem, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, DEFAULT_SEASONS } from "@/lib/store";
+import { loadOutfits, loadFavorites, loadWardrobe, getAllScenes, loadCustomScenes, saveCustomScenes, type FavoriteRecord, type OutfitRecord, type ClothingItem } from "@/lib/store";
 import { getOutfits, getFavorites, saveOutfits as saveOutfitsCloud, saveFavorites as saveFavoritesCloud } from "@/lib/storage";
 import DropdownMenu from "@/components/DropdownMenu";
 import { generateOutfitThumbnail } from "@/lib/thumbnail";
@@ -38,6 +38,7 @@ export default function OutfitCalendar() {
   const handleQuickAddSave = async () => {
     if (quickAddItems.length === 0) return;
     setQuickAddSaving(true);
+    try {
     const items = [...quickAddItems];
     const scene = quickAddScene || undefined;
     const season = quickAddSeason || undefined;
@@ -53,12 +54,25 @@ export default function OutfitCalendar() {
     if (idx >= 0) o[idx] = record;
     else o.push(record);
     setOutfits([...o]);
-    saveOutfitsCloud([...o]).then(() => {}).catch(() => {});
+    try {
+      await saveOutfitsCloud([...o]);
+    } catch (error: unknown) {
+      const localRecord = loadOutfits().find((outfit) => outfit.date === date);
+      const savedLocally = JSON.stringify(localRecord) === JSON.stringify(record);
+      if (!savedLocally) throw error;
+      console.warn("[OutfitCalendar] cloud save failed; local copy kept", error);
+      toast({ title: "已保存到本机", description: "云端同步失败，联网后可再次保存" });
+    }
     setQuickAddOpen(false);
     setQuickAddItems([]);
     setQuickAddSeason("");
     setQuickAddScene("");
-    setQuickAddSaving(false);
+    } catch (error: unknown) {
+      console.error("[OutfitCalendar] save failed", error);
+      toast({ title: "保存失败，请重试", variant: "destructive" });
+    } finally {
+      setQuickAddSaving(false);
+    }
   };
 
   // ── 云端加载穿搭 + 收藏 ──
@@ -81,21 +95,41 @@ export default function OutfitCalendar() {
   };
 
   const handleDeleteOutfit = async (date: string) => {
+    const updated = outfits.filter((outfit) => outfit.date !== date);
     try {
-      const updated = outfits.filter(o => o.date !== date);
       // 先尝试同步云端，成功再更新本地
       await saveOutfitsCloud(updated);
       setOutfits(updated);
       setSelectedRecord(null);
-    } catch {
+    } catch (error: unknown) {
+      const removedLocally = !loadOutfits().some((outfit) => outfit.date === date);
+      if (removedLocally) {
+        setOutfits(updated);
+        setSelectedRecord(null);
+        console.warn("[OutfitCalendar] delete only synced locally", error);
+        toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试" });
+        return;
+      }
+      console.error("[OutfitCalendar] delete failed", error);
       toast({ title: "删除失败，请重试", variant: "destructive" });
     }
   };
 
-  const handleDeleteFavorite = (favoritedAt: string) => {
-    const updated = favorites.filter(f => f.favoritedAt !== favoritedAt);
+  const handleDeleteFavorite = async (favoritedAt: string) => {
+    const updated = favorites.filter((favorite) => favorite.favoritedAt !== favoritedAt);
+    try {
+      await saveFavoritesCloud(updated);
+    } catch (error: unknown) {
+      const removedLocally = !loadFavorites().some((favorite) => favorite.favoritedAt === favoritedAt);
+      if (!removedLocally) {
+        console.error("[OutfitCalendar] favorite delete failed", error);
+        toast({ title: "删除失败，请重试", variant: "destructive" });
+        return;
+      }
+      console.warn("[OutfitCalendar] favorite removed locally only", error);
+      toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试" });
+    }
     setFavorites(updated);
-    saveFavoritesCloud(updated).then(() => {}).catch(() => {});
   };
 
   const today = new Date();

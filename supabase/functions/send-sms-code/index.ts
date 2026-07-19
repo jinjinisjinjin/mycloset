@@ -83,11 +83,11 @@ async function sendAliyunSms(
     Format: "JSON",
     PhoneNumbers: phoneNumber,
     RegionId: "cn-hangzhou",
-    SignName,
+    SignName: signName,
     SignatureMethod: "HMAC-SHA1",
     SignatureNonce: crypto.randomUUID(),
     SignatureVersion: "1.0",
-    TemplateCode,
+    TemplateCode: templateCode,
     TemplateParam: JSON.stringify({ code }),
     Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
     Version: "2017-05-25",
@@ -151,7 +151,7 @@ serve(async (req) => {
     // 生成 6 位验证码
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const codeHash = await sha256Hex(code);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
     // 存库（哈希存储）
     const { error: insertError } = await supabase.from("sms_verification_codes").insert({

@@ -7,10 +7,11 @@ interface StraightenModalProps {
   onApply: (dataUrl: string) => void;
   onCancel: () => void;
   onBack: () => void;
+  embedded?: boolean;
 }
 
 /** Small-angle correction for photos that are upright but slightly tilted. */
-export default function StraightenModal({ imageUrl, onApply, onCancel, onBack }: StraightenModalProps) {
+export default function StraightenModal({ imageUrl, onApply, onCancel, onBack, embedded = false }: StraightenModalProps) {
   const [workingImage, setWorkingImage] = useState(imageUrl);
   const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -44,7 +45,7 @@ export default function StraightenModal({ imageUrl, onApply, onCancel, onBack }:
   };
 
   return (
-    <div className="fixed inset-0 z-[110] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
+    <div className={`${embedded ? "min-h-[100dvh]" : "fixed inset-0 z-[110] app-scroll-surface"} bg-neutral-950/75 px-3 py-4 backdrop-blur-md`}>
       <div className="mx-auto flex min-h-full w-full max-w-[560px] flex-col justify-center">
       <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
         <header className="border-b px-4 py-3.5">

@@ -72,7 +72,7 @@ export default function WardrobeStats({ outfits: outfitsProp }: Props) {
     const map: Record<string, number> = { "夏季": 0, "春秋": 0, "冬季": 0, "一年四季": 0 };
     wardrobe.forEach((item) => {
       const s = normalizeSeason(item.season || "");
-      if (!s || !map.hasOwnProperty(s)) return;
+      if (!s || !Object.prototype.hasOwnProperty.call(map, s)) return;
       map[s] = (map[s] || 0) + 1;
     });
     return Object.entries(map)

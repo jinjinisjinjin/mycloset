@@ -101,6 +101,29 @@
     touch-action: pan-y;
   }
 
+  /* 衣物上传全流程只保留这一个滚动拥有者。处理、擦除、旋转、透视、分类
+     都只切换内部步骤，避免 iOS WebKit 在多个 fixed 滚动层之间丢失触控滚动。 */
+  .wardrobe-upload-shell {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto !important;
+    overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    padding: 0 !important;
+    background: #f7f7f7;
+  }
+
+  .wardrobe-upload-shell > :not([data-wardrobe-upload-stage]) {
+    display: none !important;
+  }
+
   .app-bottom-space {
     padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
   }

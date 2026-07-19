@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, Camera, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { loadProfile, UserProfile } from "@/lib/store";
+import { loadProfile, type UserProfile } from "@/lib/store";
 import { saveProfileSynced, loadProfileSynced } from "@/lib/profileSync";
 import { uploadAvatar } from "@/lib/storage";
 import { toast } from "@/hooks/use-toast";
@@ -19,6 +19,14 @@ const MAX_BIO = 30;
 const BODY_TYPES = ["梨形", "苹果形", "H型", "沙漏型", "倒三角"] as const;
 type BodyType = (typeof BODY_TYPES)[number];
 
+function toBodyType(value: string | undefined): BodyType | undefined {
+  return BODY_TYPES.find((bodyType) => bodyType === value);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export default function EditProfilePage() {
   const navigate = useNavigate();
   const [profile, setProfileState] = useState<UserProfile>(loadProfile);
@@ -31,30 +39,45 @@ export default function EditProfilePage() {
   const [gender, setGender] = useState<"male" | "female">(profile.gender || "female");
   const [height, setHeight] = useState(profile.height || 165);
   const [weight, setWeight] = useState(profile.weight || 55);
-  const [bodyType, setBodyType] = useState<BodyType | undefined>((profile as any).bodyType);
-  const [shoulder, setShoulder] = useState<number | undefined>((profile as any).shoulder);
-  const [bust, setBust] = useState<number | undefined>((profile as any).bust);
-  const [waist, setWaist] = useState<number | undefined>((profile as any).waist);
-  const [hip, setHip] = useState<number | undefined>((profile as any).hip);
+  const [bodyType, setBodyType] = useState<BodyType | undefined>(toBodyType(profile.bodyType));
+  const [shoulder, setShoulder] = useState<number | undefined>(profile.shoulder);
+  const [bust, setBust] = useState<number | undefined>(profile.bust);
+  const [waist, setWaist] = useState<number | undefined>(profile.waist);
+  const [hip, setHip] = useState<number | undefined>(profile.hip);
 
   // 云端同步：首次加载时从 Supabase 拉最新 profile
   useEffect(() => {
-    loadProfileSynced().then((cloud) => {
-      if (cloud && (cloud.name !== profile.name || cloud.avatarUrl !== profile.avatarUrl || cloud.bio !== profile.bio)) {
+    let cancelled = false;
+    void loadProfileSynced().then((cloud) => {
+      if (!cancelled) {
+        const cloudBodyType = toBodyType(cloud.bodyType);
         setProfileState(cloud);
         setName(cloud.name || "小衣橱");
         setBio(cloud.bio || "");
         setAvatar(cloud.avatarUrl || "");
         setGender(cloud.gender || "female");
-        setHeight(cloud.height || 165);
-        setWeight(cloud.weight || 55);
-        setBodyType((cloud as any).bodyType);
-        setShoulder((cloud as any).shoulder);
-        setBust((cloud as any).bust);
-        setWaist((cloud as any).waist);
-        setHip((cloud as any).hip);
+        setHeight(cloud.height ?? 165);
+        setWeight(cloud.weight ?? 55);
+        setBodyType(cloudBodyType);
+        setShoulder(cloud.shoulder);
+        setBust(cloud.bust);
+        setWaist(cloud.waist);
+        setHip(cloud.hip);
+        originalName.current = cloud.name || "小衣橱";
+        originalBio.current = cloud.bio || "";
+        originalGender.current = cloud.gender || "female";
+        originalHeight.current = cloud.height ?? 165;
+        originalWeight.current = cloud.weight ?? 55;
+        originalBodyType.current = cloudBodyType;
+        originalShoulder.current = cloud.shoulder;
+        originalBust.current = cloud.bust;
+        originalWaist.current = cloud.waist;
+        originalHip.current = cloud.hip;
       }
-    }).catch(() => {});
+    }).catch((error: unknown) => {
+      console.warn("[EditProfile] 读取个人资料失败，继续使用本地资料:", errorMessage(error));
+    });
+    return () => { cancelled = true; };
   }, []);
 
   // Track original values to detect changes
@@ -63,11 +86,11 @@ export default function EditProfilePage() {
   const originalGender = useRef(profile.gender || "female");
   const originalHeight = useRef(profile.height || 165);
   const originalWeight = useRef(profile.weight || 55);
-  const originalBodyType = useRef((profile as any).bodyType);
-  const originalShoulder = useRef((profile as any).shoulder);
-  const originalBust = useRef((profile as any).bust);
-  const originalWaist = useRef((profile as any).waist);
-  const originalHip = useRef((profile as any).hip);
+  const originalBodyType = useRef<BodyType | undefined>(toBodyType(profile.bodyType));
+  const originalShoulder = useRef(profile.shoulder);
+  const originalBust = useRef(profile.bust);
+  const originalWaist = useRef(profile.waist);
+  const originalHip = useRef(profile.hip);
 
   const dirty = name !== originalName.current
     || bio !== originalBio.current
@@ -96,7 +119,8 @@ export default function EditProfilePage() {
   const handleSave = async () => {
     (document.activeElement as HTMLElement)?.blur?.();
     setSaving(true);
-    let url = avatar;
+    try {
+      let url = avatar;
 
     console.log("[编辑资料] 准备保存, name:", name, "bio:", bio, "avatar 长度:", avatar?.length || 0);
 
@@ -109,6 +133,8 @@ export default function EditProfilePage() {
         setAvatar(url);
         console.log("[编辑资料] 头像上传成功, URL:", url);
       } else {
+        url = profile.avatarUrl || "";
+        setAvatar(url);
         console.error("[编辑资料] 头像上传失败，上传返回空");
         toast({ title: "头像上传失败", description: "其他资料仍会保存", variant: "destructive" });
       }
@@ -131,25 +157,24 @@ export default function EditProfilePage() {
 
     console.log("[编辑资料] 调用 saveProfileSynced, avatarUrl:", updated.avatarUrl?.substring(0, 80));
 
-    try {
-      await saveProfileSynced(updated);
-      setProfileState(updated);
+      const saved = await saveProfileSynced(updated);
+      setProfileState(saved);
       // 同步更新原始值，使 dirty 归零
-      originalName.current = updated.name;
-      originalBio.current = updated.bio;
-      originalGender.current = updated.gender;
-      originalHeight.current = updated.height;
-      originalWeight.current = updated.weight;
-      originalBodyType.current = updated.bodyType;
-      originalShoulder.current = updated.shoulder;
-      originalBust.current = updated.bust;
-      originalWaist.current = updated.waist;
-      originalHip.current = updated.hip;
+      originalName.current = saved.name;
+      originalBio.current = saved.bio;
+      originalGender.current = saved.gender;
+      originalHeight.current = saved.height;
+      originalWeight.current = saved.weight;
+      originalBodyType.current = toBodyType(saved.bodyType);
+      originalShoulder.current = saved.shoulder;
+      originalBust.current = saved.bust;
+      originalWaist.current = saved.waist;
+      originalHip.current = saved.hip;
       console.log("[编辑资料] 保存完成");
       toast({ title: "资料已保存" });
-    } catch (err: any) {
-      console.error("[编辑资料] 保存失败，完整错误:", err, err?.message, err?.stack);
-      toast({ title: "保存失败", description: err.message || "请重试", variant: "destructive" });
+    } catch (error: unknown) {
+      console.error("[编辑资料] 保存失败，完整错误:", error);
+      toast({ title: "保存失败", description: errorMessage(error) || "请重试", variant: "destructive" });
     } finally {
       setSaving(false);
     }

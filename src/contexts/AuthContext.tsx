@@ -1,10 +1,119 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
-import { User, Session } from "@supabase/supabase-js";
+import {
+  FunctionsFetchError,
+  FunctionsHttpError,
+  FunctionsRelayError,
+  isAuthError,
+  type Provider,
+  type Session,
+  type User,
+} from "@supabase/supabase-js";
 import { sb, removeAccount, saveAccount } from "@/lib/supabase";
 import { setActiveProfileId } from "@/lib/store";
 import { syncProfileOnLogin } from "@/lib/profileSync";
 
 const AUTH_CACHE_KEY = "sk_auth_test_user";
+
+interface AuthResult {
+  ok: boolean;
+  error?: string;
+}
+
+interface SendSmsCodeResponse {
+  ok: boolean;
+  error?: string;
+}
+
+interface VerifySmsCodeResponse {
+  ok?: boolean;
+  error?: string;
+  access_token?: string;
+  refresh_token?: string;
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+const asRecord = (value: unknown): UnknownRecord | null => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as UnknownRecord;
+};
+
+const getStringField = (record: UnknownRecord | null, ...keys: string[]): string | undefined => {
+  if (!record) return undefined;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+};
+
+const getPayloadErrorMessage = (payload: unknown): string | undefined => {
+  const record = asRecord(payload);
+  const direct = getStringField(record, "error", "message", "msg", "error_description");
+  if (direct) return direct;
+  return getStringField(asRecord(record?.error), "message", "description");
+};
+
+const getAuthErrorMessage = (error: unknown, fallback: string): string => {
+  if (isAuthError(error)) {
+    switch (error.code) {
+      case "otp_expired":
+        return "验证码已过期，请重新获取";
+      case "over_request_rate_limit":
+      case "over_email_send_rate_limit":
+      case "over_sms_send_rate_limit":
+        return "操作过于频繁，请稍后重试";
+      case "invalid_credentials":
+        return "登录凭证无效，请重新登录";
+      case "email_not_confirmed":
+        return "邮箱尚未验证";
+      case "validation_failed":
+        return "提交的信息格式不正确";
+      default:
+        return error.message || fallback;
+    }
+  }
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string" && error.trim()) return error.trim();
+  return getPayloadErrorMessage(error) || fallback;
+};
+
+const getFunctionErrorMessage = async (error: unknown, fallback: string): Promise<string> => {
+  if (error instanceof FunctionsHttpError) {
+    const response = error.context;
+    if (response instanceof Response) {
+      try {
+        const payload: unknown = await response.clone().json();
+        const message = getPayloadErrorMessage(payload);
+        if (message) return message;
+      } catch (parseError: unknown) {
+        console.warn("[auth] 无法解析 Edge Function 错误响应", parseError);
+      }
+      if (response.status === 429) return "操作过于频繁，请稍后重试";
+      return `${fallback}（服务返回 ${response.status}）`;
+    }
+  }
+  if (error instanceof FunctionsRelayError) return "登录服务暂时不可用，请稍后重试";
+  if (error instanceof FunctionsFetchError) return "无法连接登录服务，请检查网络后重试";
+  return getAuthErrorMessage(error, fallback);
+};
+
+// 微信用户首次登录：用 user_metadata 的昵称/头像建一条云端 profiles（user_id = auth.uid()）
+const ensureNonPhoneProfile = async (user: User) => {
+  try {
+    const meta = asRecord(user.user_metadata);
+    const emailName = user.email?.split("@")[0];
+    const name = getStringField(meta, "name", "nickname") || emailName || "微信用户";
+    const avatarUrl = getStringField(meta, "avatar_url", "headimgurl") || "";
+    const { error } = await sb.from("profiles").upsert(
+      { user_id: user.id, name, avatar_url: avatarUrl },
+      { onConflict: "user_id" },
+    );
+    if (error) console.warn("[wechat] 资料同步失败:", error.message);
+  } catch (error: unknown) {
+    console.warn("[wechat] 资料同步异常:", getAuthErrorMessage(error, "未知错误"), error);
+  }
+};
 
 interface AuthState {
   user: User | null;
@@ -14,13 +123,13 @@ interface AuthState {
 }
 
 interface AuthContextValue extends AuthState {
-  login: (phone: string) => Promise<{ ok: boolean; error?: string }>;
-  verify: (phone: string, code: string, rememberAccount?: boolean) => Promise<{ ok: boolean; error?: string }>;
-  sendEmailCode: (email: string) => Promise<{ ok: boolean; error?: string }>;
-  verifyEmailCode: (email: string, code: string) => Promise<{ ok: boolean; error?: string }>;
-  loginWithWechat: () => Promise<{ ok: boolean; error?: string }>;
+  login: (phone: string) => Promise<AuthResult>;
+  verify: (phone: string, code: string, rememberAccount?: boolean) => Promise<AuthResult>;
+  sendEmailCode: (email: string) => Promise<AuthResult>;
+  verifyEmailCode: (email: string, code: string) => Promise<AuthResult>;
+  loginWithWechat: () => Promise<AuthResult>;
   logout: () => Promise<void>;
-  refresh: () => void;
+  refresh: () => Promise<void>;
 }
 
 const AuthCtx = createContext<AuthContextValue | null>(null);
@@ -32,23 +141,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: true,
     phone: null,
   });
-
-  // 微信用户首次登录：用 user_metadata 的昵称/头像建一条云端 profiles（user_id = auth.uid()）
-  async function ensureNonPhoneProfile(user: User) {
-    try {
-      const meta = (user.user_metadata || {}) as Record<string, any>;
-      const emailName = user.email?.split("@")[0];
-      const name = meta.name || meta.nickname || emailName || "微信用户";
-      const avatarUrl = meta.avatar_url || meta.headimgurl || "";
-      const { error } = await sb.from("profiles").upsert(
-        { user_id: user.id, name, avatar_url: avatarUrl },
-        { onConflict: "user_id" },
-      );
-      if (error) console.warn("[wechat] 资料同步失败:", error.message);
-    } catch (e: any) {
-      console.warn("[wechat] 资料同步异常:", e?.message || e);
-    }
-  }
 
   // 统一处理登录态：手机号用户用手机号做 profile key，微信用户用 auth.uid()（UUID）
   const applySession = useCallback((session: Session | null) => {
@@ -62,17 +154,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (key) {
       setActiveProfileId(key);
-      if (!u?.phone && u) ensureNonPhoneProfile(u).catch(() => {});
-      syncProfileOnLogin(key).catch(() => {});
+      if (!u?.phone && u) {
+        void ensureNonPhoneProfile(u).catch((error: unknown) => {
+          console.warn("[auth] 非手机号用户资料初始化失败", error);
+        });
+      }
+      void syncProfileOnLogin(key).catch((error: unknown) => {
+        console.warn("[auth] 登录后资料同步失败", error);
+      });
     }
   }, []);
 
-  const refresh = useCallback(() => {
-    sb.auth.getSession().then(({ data }) => applySession(data.session ?? null));
+  const refresh = useCallback(async () => {
+    try {
+      const { data, error } = await sb.auth.getSession();
+      if (error) {
+        console.warn("[auth] 会话恢复失败", error);
+        setState((previous) => ({ ...previous, loading: false }));
+        return;
+      }
+      applySession(data.session ?? null);
+    } catch (error: unknown) {
+      console.warn("[auth] 会话恢复异常", getAuthErrorMessage(error, "未知错误"), error);
+      setState((previous) => ({ ...previous, loading: false }));
+    }
   }, [applySession]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       applySession(session);
     });
@@ -80,62 +189,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, applySession]);
 
   // 发送验证码（走自建阿里云短信通道，不经 Supabase 原生 OTP）
-  const login = async (phone: string): Promise<{ ok: boolean; error?: string }> => {
+  const login = async (phone: string): Promise<AuthResult> => {
     try {
       const full = phone.startsWith("+") ? phone : `+86${phone}`;
-      const { data, error } = await sb.functions.invoke("send-sms-code", {
+      const { data, error } = await sb.functions.invoke<SendSmsCodeResponse>("send-sms-code", {
         body: { phone: full },
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: await getFunctionErrorMessage(error, "验证码发送失败") };
       if (!data?.ok) return { ok: false, error: data?.error || "发送失败" };
       setState((prev) => ({ ...prev, phone: full }));
       return { ok: true };
-    } catch (e: any) {
-      return { ok: false, error: e.message || "发送失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: await getFunctionErrorMessage(error, "验证码发送失败") };
     }
   };
 
   // 验证（走自建阿里云短信通道：用 code 换取 Supabase 登录态）
-  const verify = async (phone: string, code: string, rememberAccount = false): Promise<{ ok: boolean; error?: string }> => {
+  const verify = async (phone: string, code: string, rememberAccount = false): Promise<AuthResult> => {
     try {
       const full = phone.startsWith("+") ? phone : `+86${phone}`;
-      const { data, error } = await sb.functions.invoke("verify-sms-code", {
+      const { data, error } = await sb.functions.invoke<VerifySmsCodeResponse>("verify-sms-code", {
         body: { phone: full, code },
       });
-      if (error) return { ok: false, error: error.message };
-      if (!data?.access_token) return { ok: false, error: data?.error || "验证失败" };
+      if (error) return { ok: false, error: await getFunctionErrorMessage(error, "验证码验证失败") };
+      if (data?.error) return { ok: false, error: data.error };
+      if (!data?.access_token || !data.refresh_token) {
+        return { ok: false, error: "登录凭证不完整，请重新获取验证码" };
+      }
 
       const { error: setErr } = await sb.auth.setSession({
         access_token: data.access_token,
         refresh_token: data.refresh_token,
       });
-      if (setErr) return { ok: false, error: setErr.message };
+      if (setErr) return { ok: false, error: getAuthErrorMessage(setErr, "登录态建立失败") };
 
       // 记录本地账号；登录态同步交给 onAuthStateChange → applySession
       if (rememberAccount) saveAccount(full);
       else removeAccount(full);
       await refresh();
       return { ok: true };
-    } catch (e: any) {
-      return { ok: false, error: e.message || "验证失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: await getFunctionErrorMessage(error, "验证码验证失败") };
     }
   };
 
-  const sendEmailCode = async (email: string): Promise<{ ok: boolean; error?: string }> => {
+  const sendEmailCode = async (email: string): Promise<AuthResult> => {
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const { error } = await sb.auth.signInWithOtp({
         email: normalizedEmail,
         options: { shouldCreateUser: true },
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: getAuthErrorMessage(error, "邮箱验证码发送失败") };
       return { ok: true };
-    } catch (e: any) {
-      return { ok: false, error: e.message || "邮箱验证码发送失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: getAuthErrorMessage(error, "邮箱验证码发送失败") };
     }
   };
 
-  const verifyEmailCode = async (email: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+  const verifyEmailCode = async (email: string, code: string): Promise<AuthResult> => {
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const { error } = await sb.auth.verifyOtp({
@@ -143,33 +255,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token: code.trim(),
         type: "email",
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: getAuthErrorMessage(error, "邮箱验证码验证失败") };
       await refresh();
       return { ok: true };
-    } catch (e: any) {
-      return { ok: false, error: e.message || "邮箱验证码验证失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: getAuthErrorMessage(error, "邮箱验证码验证失败") };
     }
   };
 
   // 微信登录（OAuth 跳转到微信扫码页，回调后由 detectSessionInUrl 自动建立会话）
-  const loginWithWechat = async (): Promise<{ ok: boolean; error?: string }> => {
+  const loginWithWechat = async (): Promise<AuthResult> => {
     try {
       const { error } = await sb.auth.signInWithOAuth({
         // supabase-js 该版本的 Provider 类型未列 "wechat"，但运行时后台配好即可用
-        provider: "wechat" as any,
+        provider: "wechat" as Provider,
         options: { redirectTo: `${window.location.origin}/profile` },
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: getAuthErrorMessage(error, "微信登录失败") };
       return { ok: true };
-    } catch (e: any) {
-      return { ok: false, error: e.message || "微信登录失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: getAuthErrorMessage(error, "微信登录失败") };
     }
   };
 
   const logout = async () => {
-    try { localStorage.removeItem(AUTH_CACHE_KEY); } catch { /* ignore */ }
+    try {
+      localStorage.removeItem(AUTH_CACHE_KEY);
+    } catch (error: unknown) {
+      console.warn("[auth] 清理本地登录缓存失败", error);
+    }
     setActiveProfileId('default'); // Reset to default profile when logged out
-    await sb.auth.signOut();
+    try {
+      const { error } = await sb.auth.signOut();
+      if (error) console.warn("[auth] 服务端退出失败，已继续清理本地登录态", error);
+    } catch (error: unknown) {
+      console.warn("[auth] 服务端退出异常，已继续清理本地登录态", getAuthErrorMessage(error, "未知错误"), error);
+    }
     setState({
       user: null,
       session: null,
@@ -185,6 +306,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Provider 与对应 Hook 刻意放在同一模块，保持现有公共导入路径不变。
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthCtx);
   if (!ctx) throw new Error("useAuth must be within AuthProvider");

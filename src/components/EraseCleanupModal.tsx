@@ -9,11 +9,12 @@ interface EraseCleanupModalProps {
   onApply: (dataUrl: string) => void;
   onSkip: () => void;
   onBack: () => void;
+  embedded?: boolean;
 }
 
 const BRUSH_SIZES = [24, 48, 84];
 
-export default function EraseCleanupModal({ imageUrl, restoreImageUrl, onApply, onSkip, onBack }: EraseCleanupModalProps) {
+export default function EraseCleanupModal({ imageUrl, restoreImageUrl, onApply, onSkip, onBack, embedded = false }: EraseCleanupModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef({ x: 0, y: 0 });
@@ -126,7 +127,7 @@ export default function EraseCleanupModal({ imageUrl, restoreImageUrl, onApply, 
   };
 
   return (
-    <div className="fixed inset-0 z-[220] app-scroll-surface bg-neutral-950/75 px-3 py-4 backdrop-blur-md">
+    <div className={`${embedded ? "min-h-[100dvh]" : "fixed inset-0 z-[220] app-scroll-surface"} bg-neutral-950/75 px-3 py-4 backdrop-blur-md`}>
       <div className="mx-auto flex min-h-full w-full max-w-xl flex-col justify-center">
         <div className="overflow-hidden rounded-[26px] bg-white shadow-2xl">
           <header className="border-b px-4 py-3.5">

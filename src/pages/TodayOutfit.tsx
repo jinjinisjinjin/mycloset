@@ -4,18 +4,26 @@ import { Share2, X, Sparkles, Loader2, RefreshCw, CheckSquare, Undo2, Redo2, Hea
 import { generateOutfitThumbnail } from "@/lib/thumbnail";
 import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
-import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
+import RecommendPanel from "@/components/RecommendPanel";
+import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, DEFAULT_OUTFIT_SCENES, DEFAULT_OUTFIT_STYLES, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
 import { saveOutfits, getOutfits, saveFavorites as saveFavoritesCloud, getFavorites } from "@/lib/storage";
 import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLocalFavorites, loadFavorites } from "@/lib/store";
 import DropdownMenu from "@/components/DropdownMenu";
 import { recommendOutfitLLM } from "@/lib/recommendOutfit";
+import { validateOutfitStructure } from "@/lib/outfitValidation";
 
 // ── Draft persistence (survives page navigation) ──
 const getDraftKey = () => {
   try { const settings = JSON.parse(localStorage.getItem("sk_settings") || "{}"); return `sk_today_draft_${settings.activeProfileId || "default"}`; } catch { return "sk_today_draft_default"; }
 };
-const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;function saveDraft(items: ClothingItem[], season: string, scene: string, style: string) {
-  try { safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, style, ts: Date.now() })); } catch {}
+const localDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function saveDraft(items: ClothingItem[], season: string, scene: string, style: string) {
+  try {
+    safeSetItem(getDraftKey(), JSON.stringify({ items, season, scene, style, ts: Date.now() }));
+  } catch (error: unknown) {
+    console.warn("[TodayOutfit] 保存今日穿搭草稿失败", error);
+  }
 }
 function loadDraft(): { items: ClothingItem[]; season: string; scene: string; style: string } | null {
   try {
@@ -55,6 +63,8 @@ export default function TodayOutfit() {
 
   const [showShare, setShowShare] = useState(false);
   const [shareThumbnail, setShareThumbnail] = useState<string>("");
+  const [shareThumbnailKey, setShareThumbnailKey] = useState("");
+  const [sharePreparing, setSharePreparing] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>("none");
   const [recommendSeed, setRecommendSeed] = useState(0);
@@ -68,6 +78,7 @@ export default function TodayOutfit() {
   // 后台静默重试的坐标引用（只在兜底城市生效时重试）
   const weatherLatRef = useRef<number>(39.9042);
   const weatherLonRef = useRef<number>(116.4074);
+  const weatherCityRef = useRef("定位中");
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef(0);
   const [retryKey, setRetryKey] = useState(0); // 手动刷新时重置后台重试
@@ -75,11 +86,14 @@ export default function TodayOutfit() {
     const draft = loadDraft();
     return draft?.items || [];
   });
+  const [candidateItems, setCandidateItems] = useState<ClothingItem[]>([]);
   const [recommendReason, setRecommendReason] = useState("");
   const [isRecommending, setIsRecommending] = useState(false);
   // AI 推荐用的「场合 / 风格偏好」维度（旧规则没有这两个维度）
   const [recommendScene, setRecommendScene] = useState("");
   const [recommendPreference, setRecommendPreference] = useState("");
+  const [confirmedRecommendScene, setConfirmedRecommendScene] = useState("");
+  const [confirmedRecommendPreference, setConfirmedRecommendPreference] = useState("");
   const [wardrobe, setWardrobe] = useState<ClothingItem[]>([]);
   const [wardrobeLoading, setWardrobeLoading] = useState(true);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -97,14 +111,19 @@ export default function TodayOutfit() {
   });
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  const allScenes = useMemo(() => getAllScenes(), [customScenes]);
-  const allStyles = useMemo(() => getAllStyles(), [customStyles]);
+  const allScenes = useMemo(() => [...DEFAULT_OUTFIT_SCENES, ...customScenes], [customScenes]);
+  const allStyles = useMemo(() => [...DEFAULT_OUTFIT_STYLES, ...customStyles], [customStyles]);
 
   const [outfitHistory, setOutfitHistory] = useState<OutfitRecord[]>([]);
-  const displayItems = recommendedItems.length > 0 ? recommendedItems : [];
+  const displayItems = recommendedItems;
+  const shareCanvasKey = useMemo(
+    () => JSON.stringify(recommendedItems.map((item) => [item.id, item.category, item.addedAt])),
+    [recommendedItems],
+  );
   const activeItemIds = useMemo(() => new Set(displayItems.map(i => i.id)), [displayItems]);
   const showWardrobe = isWardrobeOpen;
   const showRecommend = activePanel === "recommend" || activePanel === "wardrobe-recommend";
+  const recommendPreferencesDirty = recommendScene !== confirmedRecommendScene || recommendPreference !== confirmedRecommendPreference;
   const filteredWardrobe = wardrobeCategory === "全部" ? wardrobe : wardrobe.filter(i => i.category === wardrobeCategory);
 
   // ── Weather: Open-Meteo direct, cached 30min ──
@@ -116,6 +135,7 @@ export default function TodayOutfit() {
       const { current: w, forecast: fc } = await getWeather();
       weatherLatRef.current = w.lat;
       weatherLonRef.current = w.lon;
+      weatherCityRef.current = w.city;
       setWeather({ temp: w.temp, feelsLike: w.temp, description: w.desc, icon: w.icon, city: w.city, weatherCode: w.weatherCode });
       setWeatherAdvice(w.advice);
       setForecast(fc);
@@ -123,7 +143,9 @@ export default function TodayOutfit() {
       setWeatherReady(true);
       // 触发后台重试定时器
       setRetryKey(k => k + 1);
-    } catch {
+    } catch (error: unknown) {
+      console.warn("[TodayOutfit] 天气加载失败，使用默认天气", error);
+      weatherCityRef.current = "北京";
       setWeather({ temp: 22, feelsLike: 20, description: "多云", icon: "⛅", city: "北京", weatherCode: 2 });
       setWeatherAdvice("天气数据获取失败，请稍后重试");
       setForecast([]);
@@ -173,11 +195,12 @@ export default function TodayOutfit() {
 
       retryTimerRef.current = setTimeout(async () => {
         if (cancelRef.cancelled) return;
-        const precise = await tryRefreshCity(weatherLatRef.current, weatherLonRef.current, weather.city);
+        const precise = await tryRefreshCity(weatherLatRef.current, weatherLonRef.current, weatherCityRef.current);
         if (cancelRef.cancelled) return;
 
         if (precise) {
           console.log("[后台静默更新] ✅ 获取到精确城市名:", precise);
+          weatherCityRef.current = precise;
           setWeather(prev => ({ ...prev, city: precise }));
           return; // 成功，停止所有后续重试
         }
@@ -223,7 +246,7 @@ export default function TodayOutfit() {
     if (outfitHistory.length > 0 && outfitHistory[0].items.length > 0) {
       setRecommendedItems(outfitHistory[0].items);
     }
-  }, []);
+  }, [outfitHistory]);
 
   // ── Auto-save draft whenever outfit state changes ──
   useEffect(() => {
@@ -270,30 +293,34 @@ export default function TodayOutfit() {
           temp: weather.temp,
           weatherCode: weather.weatherCode ?? 0,
           weatherText: weather.description,
-          scene: recommendScene,
-          preference: recommendPreference,
+          scene: confirmedRecommendScene,
+          preference: confirmedRecommendPreference,
         });
         if (controller.signal.aborted) return;
-        setRecommendedItems(items);
+        const validated = validateOutfitStructure(items, wardrobe.filter(Boolean), weather.temp);
+        setCandidateItems(validated.items);
         setRecommendReason(
-          reason
+          validated.adjusted
+            ? "已自动整理冲突品类，为你保留一套完整搭配"
+            : reason
             ? `AI 搭配 · ${reason}`
-            : `为你搭配了 ${items.length} 件`,
+            : `为你搭配了 ${validated.items.length} 件`,
         );
       } catch {
         // 回退：旧规则（store.ts recommendOutfit）
         try {
           const outfit = recommendOutfit(wardrobe.filter(Boolean), weather.temp, weather.weatherCode ?? 0);
           if (controller.signal.aborted) return;
-          setRecommendedItems(outfit);
+          const validated = validateOutfitStructure(outfit, wardrobe.filter(Boolean), weather.temp);
+          setCandidateItems(validated.items);
           setRecommendReason(
-            outfit.length > 0
-              ? `为你搭配了 ${outfit.length} 件（规则推荐）`
+            validated.items.length > 0
+              ? `为你搭配了 ${validated.items.length} 件（规则推荐）`
               : "衣橱空空，先去添加单品吧",
           );
         } catch {
           if (controller.signal.aborted) return;
-          setRecommendedItems([]);
+          setCandidateItems([]);
           setRecommendReason("暂无匹配");
         }
       } finally {
@@ -302,7 +329,7 @@ export default function TodayOutfit() {
     };
     run();
     return () => controller.abort();
-  }, [activePanel, recommendSeed, weatherReady, wardrobe, recommendScene, recommendPreference]);
+  }, [activePanel, recommendSeed, weatherReady, wardrobe, confirmedRecommendScene, confirmedRecommendPreference, weather.temp, weather.weatherCode, weather.description]);
 
   // ── Actions ──
   const togglePanel = (panel: ActivePanel) => {
@@ -358,7 +385,10 @@ export default function TodayOutfit() {
       let thumb = shareThumbnail;
       if (!thumb) {
         try { thumb = await generateOutfitThumbnail(); }
-        catch { thumb = ''; }
+        catch (error: unknown) {
+          console.warn("[TodayOutfit] 收藏缩略图生成失败，将保存无缩略图版本", error);
+          thumb = '';
+        }
       }
       const favs = loadFavorites();
       const ds = localDateStr(new Date());
@@ -370,14 +400,20 @@ export default function TodayOutfit() {
         thumbnail: thumb || '',
         favoritedAt: new Date().toISOString(),
       });
-      saveFavoritesCloud(favs).then(() => {}).catch(() => saveLocalFavorites(favs));
+      void saveFavoritesCloud(favs).catch((error: unknown) => {
+        console.warn("[TodayOutfit] 收藏云端保存失败，改存本地", error);
+        saveLocalFavorites(favs);
+      });
       toast({ title: "已收藏" });
     } else {
       // Unfavoriting
       const favs = loadFavorites();
       const ds = localDateStr(new Date());
       const filtered = favs.filter(f => f.date !== ds);
-      saveFavoritesCloud(filtered).then(() => {}).catch(() => saveLocalFavorites(filtered));
+      void saveFavoritesCloud(filtered).catch((error: unknown) => {
+        console.warn("[TodayOutfit] 取消收藏云端保存失败，改存本地", error);
+        saveLocalFavorites(filtered);
+      });
       toast({ title: "已取消收藏" });
     }
   };
@@ -391,26 +427,50 @@ export default function TodayOutfit() {
   };
 
   const handleApplyRecommend = () => {
-    setActivePanel("none");
-    if (recommendedItems.length > 0) {
+    if (candidateItems.length > 0) {
       setUndoStack(prev => [...prev, recommendedItems]);
       setRedoStack([]);
-      toast({ title: `已应用 ${recommendedItems.length} 件` });
+      setRecommendedItems(candidateItems);
+      if (confirmedRecommendScene) setScene(confirmedRecommendScene);
+      if (confirmedRecommendPreference) setOutfitStyle(confirmedRecommendPreference);
+      setActivePanel("none");
+      toast({ title: `已应用 ${candidateItems.length} 件搭配` });
     }
+  };
+
+  const handleRecommendAction = () => {
+    if (recommendPreferencesDirty) {
+      setConfirmedRecommendScene(recommendScene);
+      setConfirmedRecommendPreference(recommendPreference);
+    }
+    setRecommendSeed(Date.now());
   };
 
   const handleOpenShare = async () => {
     setActivePanel("none");
+    // 弹窗立即出现；穿搭内容未改变时直接复用上一次画布预览。
+    setShowShare(true);
+    if (shareThumbnail && shareThumbnailKey === shareCanvasKey) {
+      setSharePreparing(false);
+      return;
+    }
+    setShareThumbnail("");
+    setShareThumbnailKey("");
+    setSharePreparing(true);
     // Capture canvas screenshot for share preview (no items grid)
     if (recommendedItems.length > 0) {
       try {
         const thumb = await generateOutfitThumbnail();
         setShareThumbnail(thumb);
-      } catch { setShareThumbnail(""); }
+        setShareThumbnailKey(shareCanvasKey);
+      } catch (error: unknown) {
+        console.warn("[TodayOutfit] 分享预览生成失败", error);
+        setShareThumbnail("");
+      }
     } else {
       setShareThumbnail("");
     }
-    setShowShare(true);
+    setSharePreparing(false);
   };
 
   const handleSaveOutfit = async () => {
@@ -420,13 +480,20 @@ export default function TodayOutfit() {
 
     // 1. 生成缩略图（与收藏/日历完全相同的函数）
     let thumbnail: string | undefined;
-    try { thumbnail = await generateOutfitThumbnail() || undefined; } catch {}
+    try {
+      thumbnail = await generateOutfitThumbnail() || undefined;
+    } catch (error: unknown) {
+      console.warn("[TodayOutfit] 穿搭记录缩略图生成失败，将保存无缩略图版本", error);
+    }
     const r: OutfitRecord = { date: ds, items, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
     const o = loadOutfits();
     const idx = o.findIndex(x => x.date === ds);
     if (idx >= 0) o[idx] = r;
     else o.push(r);
-    saveOutfits([...o]).then(() => {}).catch(() => saveLocalOutfits(o));
+    void saveOutfits([...o]).catch((error: unknown) => {
+      console.warn("[TodayOutfit] 穿搭记录云端保存失败，改存本地", error);
+      saveLocalOutfits(o);
+    });
     toast({ title: "保存成功", duration: 800 });
   };
 
@@ -567,11 +634,11 @@ export default function TodayOutfit() {
         </div>
       </div>
 
-      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${displayItems.length === 0 ? "pt-2" : "-mt-1.5 pt-0"} ${isWardrobeOpen ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
+      <div className={`transition-all duration-300 ease-out min-h-0 relative overflow-hidden pl-2 pb-0 pr-[66px] ${displayItems.length === 0 ? "pt-2" : "-mt-1.5 pt-0"} ${isWardrobeOpen || showRecommend ? "flex-[5]" : "flex-1"}`} ref={canvasRef}>
         <OutfitCanvas items={displayItems} onItemClick={handleItemClick} />
 
         {/* Action buttons — right side, centered in gap */}
-        {(() => { const iconS = isWardrobeOpen ? 17 : 20; return (
+        {(() => { const iconS = isWardrobeOpen || showRecommend ? 17 : 20; return (
         <div
           className="absolute right-[12px] z-10 flex flex-col gap-3"
           style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
@@ -605,63 +672,6 @@ export default function TodayOutfit() {
           </button>
         </div>
         ); })() }
-
-        {/* Recommend card */}
-        {showRecommend && (
-          <div ref={recommendRef} className="absolute right-14 top-1/2 -translate-y-1/2 z-10 animate-fade-in">
-            <div className="bg-white rounded-xl shadow-xl border border-neutral-100 p-3 w-48">
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-sm">{weather.icon}</span>
-                <span className="text-xs font-semibold">{weather.temp}°C {weather.description}</span>
-              </div>
-              {recommendReason && <p className="text-[10px] text-neutral-400 mb-1.5">{recommendReason}</p>}
-              {/* 场合 / 风格偏好 选择（AI 推荐新增维度） */}
-              <div className="mb-2">
-                <p className="text-[9px] text-neutral-400 mb-1">场合</p>
-                <div className="flex flex-wrap gap-1 max-h-[52px] overflow-y-auto">
-                  {allScenes.map((s) => (
-                    <button key={s} onClick={() => setRecommendScene((p) => (p === s ? "" : s))} className={`text-[9px] px-1.5 py-0.5 rounded-full border ${recommendScene === s ? "bg-neutral-900 text-white border-neutral-900" : "bg-neutral-50 text-neutral-500 border-neutral-100"}`}>{s}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="mb-2">
-                <p className="text-[9px] text-neutral-400 mb-1">风格偏好</p>
-                <div className="flex flex-wrap gap-1 max-h-[52px] overflow-y-auto">
-                  {allStyles.map((s) => (
-                    <button key={s} onClick={() => setRecommendPreference((p) => (p === s ? "" : s))} className={`text-[9px] px-1.5 py-0.5 rounded-full border ${recommendPreference === s ? "bg-neutral-900 text-white border-neutral-900" : "bg-neutral-50 text-neutral-500 border-neutral-100"}`}>{s}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-1.5 mb-2 max-h-[40vh] overflow-y-auto">
-                {isRecommending ? (
-                  <div className="flex flex-col items-center py-4 gap-1.5"><Loader2 size={20} className="animate-spin text-neutral-400" /><span className="text-[10px] text-neutral-400">智能搭配中...</span></div>
-                ) : recommendedItems.length === 0 ? (
-                  <div className="text-center py-4">
-                    <p className="text-[10px] text-neutral-300 mb-1">暂无匹配单品</p>
-                    <p className="text-[9px] text-neutral-300">请先在衣橱添加衣物</p>
-                  </div>
-                ) : (
-                  recommendedItems.map(item => (
-                    <div key={item.id} className="flex items-center gap-1.5 rounded-lg bg-neutral-50 p-1.5">
-                      <div className="w-8 h-8 rounded-md bg-neutral-100 overflow-hidden shrink-0">
-                        {item.imageUrl ? <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[9px] text-neutral-400">{item.name || item.category}</div>}
-                      </div>
-                      <div className="flex-1 min-w-0"><span className="text-[10px] truncate block">{item.name || item.category}</span></div>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="flex gap-1.5">
-                <button onClick={() => setRecommendSeed(Date.now())} disabled={isRecommending} className="flex-1 rounded-lg bg-neutral-100 py-1.5 flex items-center justify-center text-neutral-500 disabled:opacity-50">
-                  <RefreshCw size={14} className={isRecommending ? "animate-spin" : ""} />
-                </button>
-                <button onClick={handleApplyRecommend} disabled={isRecommending || recommendedItems.length === 0} className="flex-1 rounded-lg bg-neutral-900 py-1.5 flex items-center justify-center text-white disabled:opacity-50 text-xs font-medium">
-                  应用
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* History panel */}
         {activePanel === "history" && outfitHistory.length > 0 && (
@@ -698,6 +708,23 @@ export default function TodayOutfit() {
         )}
       </div>
 
+      {/* ── Bottom: integrated smart recommendation slide ── */}
+      <RecommendPanel
+        ref={recommendRef}
+        open={showRecommend}
+        scenes={allScenes}
+        styles={allStyles}
+        selectedScene={recommendScene}
+        selectedStyle={recommendPreference}
+        onSceneChange={setRecommendScene}
+        onStyleChange={setRecommendPreference}
+        loading={isRecommending}
+        items={candidateItems}
+        preferencesDirty={recommendPreferencesDirty}
+        onRecommend={handleRecommendAction}
+        onApply={handleApplyRecommend}
+        onClose={() => setActivePanel("none")}
+      />
 
       {/* ── Bottom: wardrobe slide ── */}
       <div ref={wardrobeRef} className={`transition-all duration-300 ease-out border-t border-neutral-100 flex flex-col bg-neutral-50 overflow-hidden ${isWardrobeOpen ? "flex-[3] max-h-[35vh] opacity-100" : "flex-[0] max-h-0 opacity-0 border-transparent"}`}>
@@ -793,7 +820,17 @@ export default function TodayOutfit() {
         </div>
       )}
 
-      <FlatLaySharePoster open={showShare} onClose={() => setShowShare(false)} thumbnail={shareThumbnail} weather={weather} scene={scene} season={season} />
+      <FlatLaySharePoster
+        open={showShare}
+        onClose={() => setShowShare(false)}
+        thumbnail={shareThumbnail}
+        contentKey={shareThumbnailKey}
+        preparing={sharePreparing}
+        weather={{ temp: weather.temp, desc: weather.description, icon: weather.icon }}
+        scene={scene}
+        outfitStyle={outfitStyle}
+        season={season}
+      />
 
       {selectedItem && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={() => setSelectedItem(null)}>

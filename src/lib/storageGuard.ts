@@ -19,6 +19,17 @@ const imageCachePrefixes = [
   "sk_img_",
 ];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isQuotaExceededError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "QuotaExceededError") return true;
+  if (!isRecord(error)) return false;
+  return error.name === "QuotaExceededError" || error.code === 22 ||
+    (typeof error.message === "string" && error.message.toLowerCase().includes("quota"));
+}
+
 /**
  * Aggressive cleanup: strip base64 avatars, then nuke optional caches.
  * Returns true if cleanup was performed.
@@ -30,31 +41,42 @@ function emergencyCleanup(): boolean {
   try {
     const raw = localStorage.getItem("sk_profiles");
     if (raw) {
-      const profiles = JSON.parse(raw);
-      let changed = false;
-      for (const p of profiles) {
-        if (p.avatarUrl && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
-          p.avatarUrl = "";
-          changed = true;
+      const profiles: unknown = JSON.parse(raw);
+      if (!Array.isArray(profiles)) {
+        console.warn("[storageGuard] sk_profiles 不是数组，跳过头像清理");
+      } else {
+        let changed = false;
+        for (const p of profiles) {
+          if (isRecord(p) && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
+            p.avatarUrl = "";
+            changed = true;
+          }
+        }
+        if (changed) {
+          localStorage.removeItem("sk_profiles"); // free space first
+          localStorage.setItem("sk_profiles", JSON.stringify(profiles));
+          cleaned = true;
         }
       }
-      if (changed) {
-        localStorage.removeItem("sk_profiles"); // free space first
-        localStorage.setItem("sk_profiles", JSON.stringify(profiles));
-        cleaned = true;
-      }
     }
-  } catch {}
+  } catch (error: unknown) {
+    console.warn("[storageGuard] 清理本地头像失败:", error);
+  }
 
   // 2. Nuke image caches
+  const removableKeys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (!key) continue;
-    for (const prefix of imageCachePrefixes) {
-      if (key.startsWith(prefix)) {
-        try { localStorage.removeItem(key); cleaned = true; } catch {}
-        break;
-      }
+    if (key && imageCachePrefixes.some((prefix) => key.startsWith(prefix))) {
+      removableKeys.push(key);
+    }
+  }
+  for (const key of removableKeys) {
+    try {
+      localStorage.removeItem(key);
+      cleaned = true;
+    } catch (error: unknown) {
+      console.warn(`[storageGuard] 删除可重建缓存失败: ${key}`, error);
     }
   }
 
@@ -68,23 +90,27 @@ export function safeSetItem(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
     return true;
-  } catch (e: any) {
-    if (e.name === "QuotaExceededError" || e.code === 22 ||
-        (e.message && e.message.includes("quota"))) {
+  } catch (error: unknown) {
+    if (isQuotaExceededError(error)) {
       // Attempt emergency cleanup
       emergencyCleanup();
       try {
         localStorage.setItem(key, value);
         if (onQuotaToast) {
-          onQuotaToast("设备存储空间不足，为保证正常使用，部分本地缓存已被清理。重要数据已保存至云端。");
+          onQuotaToast("设备存储空间不足，已清理可重新下载的缓存；本次数据已保存到当前设备。");
         }
         return true;
-      } catch {
+      } catch (retryError: unknown) {
+        console.error(`[storageGuard] 清理后仍无法保存: ${key}`, retryError);
         if (onQuotaToast) {
-          onQuotaToast("存储空间严重不足，请清理设备空间后重试。");
+          onQuotaToast("存储空间严重不足，本次更改未保存，请清理设备空间后重试。");
         }
         return false;
       }
+    }
+    console.error(`[storageGuard] 浏览器存储写入失败: ${key}`, error);
+    if (onQuotaToast) {
+      onQuotaToast("浏览器存储当前不可用，本次更改未保存，请稍后重试。");
     }
     return false;
   }
@@ -97,10 +123,14 @@ export function cleanProfilesOnStartup(): void {
   try {
     const raw = localStorage.getItem("sk_profiles");
     if (!raw) return;
-    const profiles = JSON.parse(raw);
+    const profiles: unknown = JSON.parse(raw);
+    if (!Array.isArray(profiles)) {
+      console.warn("[storageGuard] sk_profiles 不是数组，跳过启动清理");
+      return;
+    }
     let changed = false;
     for (const p of profiles) {
-      if (p.avatarUrl && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
+      if (isRecord(p) && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
         p.avatarUrl = "";
         changed = true;
       }
@@ -110,5 +140,7 @@ export function cleanProfilesOnStartup(): void {
       localStorage.setItem("sk_profiles", JSON.stringify(profiles));
       console.log("[storageGuard] Cleaned base64 avatars from sk_profiles");
     }
-  } catch {}
+  } catch (error: unknown) {
+    console.warn("[storageGuard] 启动清理头像失败:", error);
+  }
 }

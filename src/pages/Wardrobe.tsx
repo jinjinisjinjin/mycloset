@@ -1,8 +1,7 @@
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { bboxTrim, normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
 import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, Lightbulb, BadgeAlert } from "lucide-react";
-import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
+import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS, loadProfile } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
 import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
 import { uploadToStorage } from "@/lib/storage";
@@ -22,6 +21,12 @@ import { safeSetItem } from "@/lib/storageGuard";
 import CachedImage from "@/components/CachedImage";
 import { autoTagImage } from "@/lib/autoTag";
 
+const getErrorMessage = (error: unknown, fallback: string) => {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === "string" && error) return error;
+  return fallback;
+};
+
 const WalletIcon = () => (
   <svg width="34" height="34" viewBox="0 0 40 40" fill="none" className="shrink-0">
     <rect x="3" y="10" width="30" height="20" rx="5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -30,9 +35,6 @@ const WalletIcon = () => (
     <circle cx="27" cy="20.5" r="1" fill="currentColor" opacity="0.5" />
   </svg>
 );
-
-const PortalWhen = ({ active, children }: { active: boolean; children: ReactNode }) =>
-  active ? createPortal(children, document.body) : children;
 
 export default function Wardrobe() {
   const { settings, togglePriceVisible } = useApp();
@@ -46,6 +48,9 @@ export default function Wardrobe() {
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const addFormRef = useRef<HTMLDivElement>(null);
+  const uploadShellRef = useRef<HTMLDivElement>(null);
+  const processingRunRef = useRef(false);
+  const processImageRef = useRef<(() => Promise<void>) | null>(null);
   const previousClassifyIndexRef = useRef(-1);
   const addBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -112,6 +117,32 @@ export default function Wardrobe() {
   const cropCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const uploadEditorActive = cropping
+    || cropSelectionIndex !== null
+    || eraseCleanupIndex !== null
+    || straightenIndex !== null
+    || perspectiveIndex !== null;
+  const uploadWorkflowActive = uploadEditorActive || isProcessing || modelError || batchClassifyMode || autoProcessAfterCorrection;
+  const uploadStepKey = cropping
+    ? "crop"
+    : cropSelectionIndex !== null
+      ? `range-${cropSelectionIndex}`
+      : eraseCleanupIndex !== null
+        ? `erase-${eraseCleanupIndex}`
+        : straightenIndex !== null
+          ? `straighten-${straightenIndex}`
+          : perspectiveIndex !== null
+            ? `perspective-${perspectiveIndex}`
+            : isProcessing
+              ? "processing"
+              : modelError
+                ? "model-error"
+                : batchClassifyMode
+                  ? `classify-${cropQueueIndex}`
+                  : autoProcessAfterCorrection
+                    ? "preparing"
+                    : "idle";
+
   // 登录后从云端加载衣橱
   // syncLoad: 未登录/出错→null，登录但云端空→[]，均不覆盖本地；
   // 仅登录且有云端数据时覆盖本地 + 持久化
@@ -145,6 +176,13 @@ export default function Wardrobe() {
     previousClassifyIndexRef.current = cropQueueIndex;
   }, [batchClassifyMode, cropQueueIndex]);
 
+  // 上传流程始终由 Wardrobe 根节点这一处滚动；步骤切换只替换内部内容。
+  // 这样不会在图片处理结束时卸载一个滚动层、再挂载另一个滚动层。
+  useLayoutEffect(() => {
+    if (!uploadWorkflowActive || !uploadShellRef.current) return;
+    uploadShellRef.current.scrollTop = 0;
+  }, [uploadWorkflowActive, uploadStepKey]);
+
   // AI 自动识别：进入分类编辑时，用「四角透视后的透明图」预填标签。
   // 失败（Edge Function 未部署 / 超时 / 额度用尽）则静默回退到手动选择，不打断流程。
   useEffect(() => {
@@ -169,8 +207,8 @@ export default function Wardrobe() {
         if (tags.material.length) setNewMaterial(tags.material);
         if (tags.season.length) setNewSeason(tags.season[0]);
       })
-      .catch(() => {
-        // 静默失败：保持手动选择
+      .catch((error: unknown) => {
+        console.warn("[Wardrobe] AI 自动识别失败，已回退到手动选择", error);
       })
       .finally(() => {
         if (!cancelled) setAutoTagging(false);
@@ -190,7 +228,7 @@ export default function Wardrobe() {
   };
 
   // ── 粘贴图片 ──
-  const handlePasteImage = async () => {
+  const handlePasteImage = useCallback(async () => {
     try {
       const items = await navigator.clipboard.read();
       for (const item of items) {
@@ -204,16 +242,17 @@ export default function Wardrobe() {
               reader.readAsDataURL(blob);
             });
             setUploadedPreviews(prev => [...prev, dataUrl]);
-            if (!showAdd) setShowAdd(true);
+            setShowAdd(true);
             return;
           }
         }
       }
       toast({ title: "剪贴板未识别到可用图片，请复制衣物图片后重试" });
-    } catch {
+    } catch (error: unknown) {
+      console.warn("[Wardrobe] 读取剪贴板图片失败", error);
       toast({ title: "剪贴板未识别到可用图片，请复制衣物图片后重试" });
     }
-  };
+  }, []);
 
   // ── Ctrl+V / ⌘V 粘贴快捷键 ──
   useEffect(() => {
@@ -227,7 +266,7 @@ export default function Wardrobe() {
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [showAdd, uploadedPreviews]);
+  }, [handlePasteImage]);
 
   const handleDeleteCategory = (cat: string) => {
     if (cat === "全部") return;
@@ -364,6 +403,11 @@ export default function Wardrobe() {
       return;
     }
 
+    // 双击、effect 重跑或热更新都不能开启第二条并发处理链。
+    if (processingRunRef.current) return;
+    processingRunRef.current = true;
+
+    setModelError(false);
     const total = uploadedPreviews.length;
     setPreparedPreviews([...uploadedPreviews]);
     const modelDownloaded = localStorage.getItem("ai_model_downloaded_v170_quint8") === "true";
@@ -431,11 +475,11 @@ export default function Wardrobe() {
             rawTransparentUrl: r.rawTransparentUrl,
             restoreSourceUrl: r.sourceUrl,
           };
-        } catch (err: any) {
-          console.error(`处理失败 [${i + 1}/${total}]:`, err);
+        } catch (error: unknown) {
+          console.error(`处理失败 [${i + 1}/${total}]:`, error);
           toast({
             title: `第 ${i + 1} 张抠图失败`,
-            description: err instanceof Error ? err.message : "请重试",
+            description: getErrorMessage(error, "请重试"),
             variant: "destructive",
           });
           if (reprocessIndex === null) results[i] = { url: "", transparentUrl: undefined };
@@ -447,6 +491,7 @@ export default function Wardrobe() {
       setModelError(true);
       setIsProcessing(false);
       setProcessingIndex(-1);
+      processingRunRef.current = false;
       toast({ title: "模型加载失败", description: "请检查网络后重试", variant: "destructive" });
       return;
     }
@@ -457,6 +502,10 @@ export default function Wardrobe() {
 
     const firstGoodIndex = results.findIndex((result) => result.url !== "");
     if (firstGoodIndex === -1) {
+      // 所有图片都失败时保留上传队列，显示可重试状态；
+      // 不进入后续全屏编辑步骤，也不留下 isProcessing 遮罩。
+      setModelError(true);
+      processingRunRef.current = false;
       toast({ title: "抠图未完成", description: "原图已保留，没有将整张照片加入衣橱，请重试", variant: "destructive" });
       return;
     }
@@ -468,14 +517,18 @@ export default function Wardrobe() {
     setCropQueueIndex(nextWorkflowIndex);
     setUploadedPreviews([]);
     setEraseCleanupIndex(nextWorkflowIndex);
+    processingRunRef.current = false;
   };
+
+  // 保持自动续跑调用到最新处理函数，避免把整个异步流水线变成 Hook 依赖。
+  processImageRef.current = processImage;
 
   // Once the last correction modal closes, continue the pipeline without
   // making the user hunt for the background-removal button again.
   useEffect(() => {
     if (!autoProcessAfterCorrection || cropSelectionIndex !== null) return;
     setAutoProcessAfterCorrection(false);
-    void processImage();
+    void processImageRef.current?.();
   }, [autoProcessAfterCorrection, cropSelectionIndex]);
 
   /**
@@ -560,7 +613,9 @@ export default function Wardrobe() {
       const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
-      nextResults[index] = { url: whiteBgUrl, transparentUrl };
+      // Keep the pre-rotation cleanup workspace so going back to step 2 can
+      // still restore pixels from the retained source photo.
+      nextResults[index] = { ...nextResults[index], url: whiteBgUrl, transparentUrl };
       finishPostCutoutRotation(index, nextResults);
     } catch (error) {
       console.error("[Wardrobe] post-cutout rotation failed", error);
@@ -581,7 +636,15 @@ export default function Wardrobe() {
       const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
-      nextResults[index] = { url: whiteBgUrl, transparentUrl };
+      // `erasedUrl` is still in raw AI-mask coordinates. Retain it together
+      // with restoreSourceUrl; otherwise returning from step 3 silently loses
+      // the true original-pixel restore layer.
+      nextResults[index] = {
+        ...nextResults[index],
+        url: whiteBgUrl,
+        transparentUrl,
+        rawTransparentUrl: erasedUrl,
+      };
       finishEraseCleanup(index, nextResults);
     } catch (error) {
       console.error("[Wardrobe] erase cleanup failed", error);
@@ -614,7 +677,7 @@ export default function Wardrobe() {
       const transparentUrl = await normalizeTransparentCanvas(trimmedUrl);
       const whiteBgUrl = await compositeOnWhite(await (await fetch(transparentUrl)).blob());
       const nextResults = [...processingResults];
-      nextResults[index] = { url: whiteBgUrl, transparentUrl };
+      nextResults[index] = { ...nextResults[index], url: whiteBgUrl, transparentUrl };
       finishPostCutoutPerspective(index, nextResults);
     } catch (error) {
       console.error("[Wardrobe] post-cutout perspective failed", error);
@@ -673,7 +736,7 @@ export default function Wardrobe() {
       setCropDrag("move");
     }
     cropStartRef.current = { x: pos.x, y: pos.y, rect: { ...cropRect } };
-    try { e.preventDefault(); } catch {}
+    if (e.cancelable) e.preventDefault();
   };
 
   const handleCropMove = (e: React.MouseEvent | React.TouchEvent) => {
@@ -697,7 +760,7 @@ export default function Wardrobe() {
       const nh = Math.max(60, Math.min(start.rect.h + dy, ch - start.rect.y));
       setCropRect({ ...start.rect, w: nw, h: nh });
     }
-    try { e.preventDefault(); } catch {}
+    if (e.cancelable) e.preventDefault();
   };
 
   const handleCropEnd = () => {
@@ -808,8 +871,9 @@ export default function Wardrobe() {
       currentBatchTransparentRef.current = currentItem?.transparentUrl;
       setCropping(false);
       setBatchClassifyMode(true);
-    } catch (err: any) {
-      toast({ title: "裁剪失败", description: err.message, variant: "destructive" });
+    } catch (error: unknown) {
+      console.error("[Wardrobe] 裁剪失败", error);
+      toast({ title: "裁剪失败", description: getErrorMessage(error, "请重试"), variant: "destructive" });
     } finally {
       setIsProcessing(false);
     }
@@ -847,7 +911,9 @@ export default function Wardrobe() {
       if (transparentUrl && !transparentUrl.startsWith("https://")) {
         transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
       }
-    } catch (e) {}
+    } catch (error: unknown) {
+      console.warn("[Wardrobe] 云端图片上传失败，保留本地图片继续保存", error);
+    }
 
     const item: ClothingItem = {
       id: itemId, category: newCategory, tags: newTags,
@@ -885,8 +951,16 @@ export default function Wardrobe() {
       const updated = [...currentItems, ...allItems];
       setItems(updated);
       saveWardrobe(updated);
-      allItems.forEach((it) => syncInsert(it).catch(() => {}));
-      allItems.forEach((it) => { if (it.imageUrl && !it.imageUrl.startsWith("local://")) cacheUploadPreview(it.id, it.imageUrl).catch(() => {}); });
+      allItems.forEach((it) => void syncInsert(it).catch((error: unknown) => {
+        console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
+      }));
+      allItems.forEach((it) => {
+        if (it.imageUrl && !it.imageUrl.startsWith("local://")) {
+          void cacheUploadPreview(it.id, it.imageUrl).catch((error: unknown) => {
+            console.warn(`[Wardrobe] 单品 ${it.id} 图片缓存失败`, error);
+          });
+        }
+      });
       toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
       batchAccumulatorRef.current = [];
       setBatchClassifyMode(false);
@@ -894,9 +968,9 @@ export default function Wardrobe() {
       setIsUploading(false);
       resetForm();
     }
-    } catch (e: any) {
-      console.error("[BatchClassify] 错误:", e);
-      toast({ title: "上传失败，请点击重试", variant: "destructive" });
+    } catch (error: unknown) {
+      console.error("[BatchClassify] 错误:", error);
+      toast({ title: "上传失败，请点击重试", description: getErrorMessage(error, "请稍后重试"), variant: "destructive" });
       setIsUploading(false);
     }
   };
@@ -923,7 +997,9 @@ export default function Wardrobe() {
         if (transparentUrl && !transparentUrl.startsWith("https://")) {
           transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
         }
-      } catch (e) { /* keep base64 fallback */ }
+      } catch (error: unknown) {
+        console.warn("[Wardrobe] 批量上传云端失败，保留本地图片继续保存", error);
+      }
 
       toAdd.push({
         id: itemId,
@@ -941,13 +1017,38 @@ export default function Wardrobe() {
     const updated = [...currentItems, ...toAdd];
     setItems(updated);
     saveWardrobe(updated);
-    toAdd.forEach((item) => syncInsert(item).catch(() => {}));
+    toAdd.forEach((item) => void syncInsert(item).catch((error: unknown) => {
+      console.warn(`[Wardrobe] 单品 ${item.id} 云端同步失败`, error);
+    }));
     setNewImage(items[0]?.url || "");
     resetFormExceptImage();
   };
 
+  const resetUploadWorkflow = () => {
+    processingRunRef.current = false;
+    setIsProcessing(false);
+    setModelDownloading(false);
+    setModelError(false);
+    setModelProgress({ pct: 0, stage: "" });
+    setProcessingIndex(-1);
+    setReprocessIndex(null);
+    setCorrectionQueue([]);
+    setAutoProcessAfterCorrection(false);
+    setCropSelectionIndex(null);
+    setEraseCleanupIndex(null);
+    setStraightenIndex(null);
+    setPerspectiveIndex(null);
+    setCropping(false);
+    setCropImageUrl("");
+    setCropDrag(null);
+    setBatchClassifyMode(false);
+    setBatchValidationError("");
+    setAutoTagging(false);
+  };
+
   const resetFormExceptImage = () => {
-    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewSize([]); setNewMaterial([]); setNewSeason([]); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]);
+    resetUploadWorkflow();
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setOriginalPreviews([]); setPreparedPreviews([]); setNewRendered3dUrl(""); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]);
   };
 
   const handleAdd = async () => {
@@ -975,8 +1076,8 @@ export default function Wardrobe() {
       if (transparentSrc && !transparentSrc?.startsWith("https://")) {
         transparentUrl = await uploadToStorage(transparentSrc, itemId, "transparent");
       }
-    } catch (e: any) {
-      console.error("Storage upload failed, falling back to base64:", e.message);
+    } catch (error: unknown) {
+      console.error("Storage upload failed, falling back to base64:", getErrorMessage(error, "未知错误"));
       // Fallback to base64 if upload fails
     }
 
@@ -1004,13 +1105,19 @@ export default function Wardrobe() {
       setItems(updated);
       saveWardrobe(updated);
       // Sync to Supabase (best-effort, never blocks)
-      syncInsert(item).catch(() => {});
-      if (!imageUrl.startsWith("local://")) cacheUploadPreview(itemId, imageUrl).catch(() => {});
+      void syncInsert(item).catch((error: unknown) => {
+        console.warn(`[Wardrobe] 单品 ${item.id} 云端同步失败`, error);
+      });
+      if (!imageUrl.startsWith("local://")) {
+        void cacheUploadPreview(itemId, imageUrl).catch((error: unknown) => {
+          console.warn(`[Wardrobe] 单品 ${item.id} 图片缓存失败`, error);
+        });
+      }
       toast({ title: "✅ 已添加到衣橱" });
       setIsUploading(false);
       resetForm();
-    } catch (err: any) {
-      console.error("Save error:", err);
+    } catch (error: unknown) {
+      console.error("Save error:", error);
       toast({
         title: "保存失败",
         description: "存储空间不足，请删除部分衣物后重试",
@@ -1021,7 +1128,8 @@ export default function Wardrobe() {
   };
 
   const resetForm = () => {
-    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setOriginalPreviews([]); setPreparedPreviews([]); setNewRendered3dUrl(""); setProcessingIndex(-1); setProcessingResults([]); setReprocessIndex(null); setCropSelectionIndex(null); setStraightenIndex(null); setEraseCleanupIndex(null); setPerspectiveIndex(null); setBatchClassifyMode(false); setBatchValidationError(""); setShowAdd(false);
+    resetUploadWorkflow();
+    setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes(""); setNewImage(""); setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewScene([]); setNewPurchaseDate(""); setUploadedPreviews([]); setOriginalPreviews([]); setPreparedPreviews([]); setNewRendered3dUrl(""); setProcessingResults([]); setCropQueueIndex(0); setCroppedFinalUrls([]); setShowAdd(false);
   };
 
   const handleDelete = (id: string) => { setShowDeleteConfirm(id); };
@@ -1031,8 +1139,12 @@ export default function Wardrobe() {
     const updated = items.filter(i => i.id !== id);
     setItems(updated);
     saveWardrobe(updated);
-    syncDelete(id).catch(() => {});
-    removeCachedImagesByPrefix(id).catch(() => {});
+    void syncDelete(id).catch((error: unknown) => {
+      console.warn(`[Wardrobe] 单品 ${id} 云端删除失败`, error);
+    });
+    void removeCachedImagesByPrefix(id).catch((error: unknown) => {
+      console.warn(`[Wardrobe] 单品 ${id} 本地缓存清理失败`, error);
+    });
     setShowDeleteConfirm(null);
   };
 
@@ -1052,7 +1164,11 @@ export default function Wardrobe() {
   };
 
   return (
-    <div className="app-page app-bottom-space px-3 pt-2 warm-gradient text-base">
+    <div
+      ref={uploadShellRef}
+      data-wardrobe-upload-shell={uploadWorkflowActive ? uploadStepKey : undefined}
+      className={`app-page app-bottom-space px-3 pt-2 warm-gradient text-base ${uploadWorkflowActive ? "wardrobe-upload-shell" : ""}`}
+    >
       <div className="flex items-center gap-2 mb-3">
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <WalletIcon />
@@ -1066,7 +1182,7 @@ export default function Wardrobe() {
         <button onClick={togglePriceVisible} className={`rounded-full p-2 transition-transform active:scale-95 ${settings.priceVisible ? "bg-muted" : "bg-muted/30"}`}>
           {settings.priceVisible ? <Eye size={16} className="text-foreground/60" /> : <EyeOff size={16} className="text-muted-foreground/50" />}
         </button>
-        <button ref={addBtnRef} onClick={toggleAddPanel} className={`rounded-full p-2 transition-transform active:scale-95 ${showAdd ? "bg-muted" : "bg-muted/30"}`}>
+        <button ref={addBtnRef} type="button" onClick={toggleAddPanel} aria-label={showAdd ? "收起添加衣物" : "添加衣物"} className={`rounded-full p-2 transition-transform active:scale-95 ${showAdd ? "bg-muted" : "bg-muted/30"}`}>
           <Plus size={16} className="text-foreground/60" />
         </button>
       </div>
@@ -1138,12 +1254,13 @@ export default function Wardrobe() {
         </button>
       </div>
 
-      {(showAdd || batchClassifyMode) && (
-        <PortalWhen active={batchClassifyMode}>
+      {(showAdd || batchClassifyMode) && !uploadEditorActive && (
           <div
+            data-wardrobe-upload-stage
+            data-wardrobe-upload-flow={batchClassifyMode ? "classify" : "add"}
             ref={addFormRef}
-            className={batchClassifyMode
-              ? "fixed inset-0 z-[100] app-scroll-surface overflow-x-hidden bg-[#F7F7F7] px-3 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] pt-3"
+            className={uploadWorkflowActive
+              ? "relative min-h-[100dvh] overflow-x-hidden bg-[#F7F7F7] px-3 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] pt-3"
               : "glass-card relative z-10 mb-3 p-2.5 animate-fade-in"}
           >
           {/* 批量模式进度 */}
@@ -1164,7 +1281,9 @@ export default function Wardrobe() {
                     const updated = [...currentWardrobe, ...batchAccumulatorRef.current];
                     setItems(updated);
                     saveWardrobe(updated);
-                    batchAccumulatorRef.current.forEach((it) => syncInsert(it).catch(() => {}));
+                    batchAccumulatorRef.current.forEach((it) => void syncInsert(it).catch((error: unknown) => {
+                      console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
+                    }));
                     toast({ title: `已保存 ${batchAccumulatorRef.current.length} 张`, description: "其余图片已丢弃" });
                   }
                   batchAccumulatorRef.current = [];
@@ -1280,7 +1399,7 @@ export default function Wardrobe() {
 
           {/* ═══════ 模型下载进度弹窗 ═══════ */}
           {isProcessing && (
-            <div className="fixed inset-0 z-[300] bg-black/20 flex items-center justify-center">
+            <div className="absolute inset-0 z-[300] bg-black/20 flex min-h-[100dvh] items-center justify-center">
               <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-xs p-6 animate-fade-in">
                 <div className="flex flex-col items-center gap-3">
                   <Loader2 size={28} className="animate-spin text-primary" />
@@ -1308,7 +1427,7 @@ export default function Wardrobe() {
 
           {/* ═══════ 模型下载失败重试弹窗 ═══════ */}
           {modelError && (
-            <div className="fixed inset-0 z-[300] bg-black/20 flex items-center justify-center">
+            <div className="absolute inset-0 z-[300] bg-black/20 flex min-h-[100dvh] items-center justify-center">
               <div className="bg-white rounded-2xl shadow-xl w-[80vw] max-w-xs p-6 animate-fade-in">
                 <div className="flex flex-col items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
@@ -1596,11 +1715,10 @@ export default function Wardrobe() {
               )}
           </div>
           </div>
-        </PortalWhen>
       )}
 
       {batchClassifyMode && batchValidationError && (
-        <div className="fixed inset-0 z-[350] flex items-center justify-center bg-black/35 px-5 backdrop-blur-sm">
+        <div data-wardrobe-upload-stage className="absolute inset-0 z-[350] flex min-h-[100dvh] items-center justify-center bg-black/35 px-5 backdrop-blur-sm">
           <div role="alertdialog" aria-modal="true" className="w-full max-w-xs rounded-2xl bg-white p-5 text-center shadow-2xl">
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-xl">!</div>
             <p className="text-sm font-semibold text-destructive">请选择衣物分类</p>
@@ -1666,7 +1784,9 @@ export default function Wardrobe() {
 
       {/* 裁剪 UI */}
       {cropping && cropImageUrl && (
+        <div data-wardrobe-upload-stage>
         <CropModal
+          embedded
           imageUrl={cropImageUrl}
           canvasRef={cropCanvasRef}
           rect={cropRect}
@@ -1680,10 +1800,13 @@ export default function Wardrobe() {
           onConfirm={confirmCrop}
           onCancel={cancelCrop}
         />
+        </div>
       )}
 
       {cropSelectionIndex !== null && uploadedPreviews[cropSelectionIndex] && (
+        <div data-wardrobe-upload-stage>
         <RangeCropModal
+          embedded
           key={`range-${cropSelectionIndex}`}
           imageUrl={uploadedPreviews[cropSelectionIndex]}
           onApply={(url) => {
@@ -1697,11 +1820,14 @@ export default function Wardrobe() {
           onCancel={() => continueCropSelectionFlow(cropSelectionIndex)}
           onBack={() => { setAutoProcessAfterCorrection(false); setCropSelectionIndex(null); }}
         />
+        </div>
       )}
 
       {/* AI 抠图后先手动擦除，再校正方向，最后做四角透视。 */}
       {eraseCleanupIndex !== null && processingResults[eraseCleanupIndex]?.transparentUrl && (
+        <div data-wardrobe-upload-stage>
         <EraseCleanupModal
+          embedded
           key={`erase-${eraseCleanupIndex}`}
           imageUrl={processingResults[eraseCleanupIndex].rawTransparentUrl || processingResults[eraseCleanupIndex].transparentUrl!}
           restoreImageUrl={processingResults[eraseCleanupIndex].restoreSourceUrl}
@@ -1711,27 +1837,34 @@ export default function Wardrobe() {
           onSkip={() => finishEraseCleanup(eraseCleanupIndex, processingResults)}
           onBack={() => backToRangeSelection(eraseCleanupIndex)}
         />
+        </div>
       )}
 
       {straightenIndex !== null && processingResults[straightenIndex]?.transparentUrl && (
+        <div data-wardrobe-upload-stage>
         <StraightenModal
+          embedded
           key={`rotate-${straightenIndex}`}
           imageUrl={processingResults[straightenIndex].transparentUrl!}
           onApply={(url) => void applyPostCutoutRotation(straightenIndex, url)}
           onCancel={() => finishPostCutoutRotation(straightenIndex, processingResults)}
           onBack={() => { setStraightenIndex(null); setEraseCleanupIndex(straightenIndex); }}
         />
+        </div>
       )}
 
       {/* 方向旋转完成后进入四角透视。 */}
       {perspectiveIndex !== null && processingResults[perspectiveIndex]?.transparentUrl && (
+        <div data-wardrobe-upload-stage>
         <PerspectiveModal
+          embedded
           key={`perspective-${perspectiveIndex}`}
           imageUrl={processingResults[perspectiveIndex].transparentUrl!}
           onApply={(url) => void applyPostCutoutPerspective(perspectiveIndex, url)}
           onCancel={() => finishPostCutoutPerspective(perspectiveIndex, processingResults)}
           onBack={() => { setPerspectiveIndex(null); setStraightenIndex(perspectiveIndex); }}
         />
+        </div>
       )}
 
       {showCategoryManager && (

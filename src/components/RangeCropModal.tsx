@@ -6,9 +6,10 @@ interface RangeCropModalProps {
   onApply: (dataUrl: string) => void;
   onCancel: () => void;
   onBack: () => void;
+  embedded?: boolean;
 }
 
-export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack }: RangeCropModalProps) {
+export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, embedded = false }: RangeCropModalProps) {
   const [crop, setCrop] = useState({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 });
   const imageWrapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<null | { mode: "move" | "resize"; x: number; y: number; crop: typeof crop }>(null);
@@ -32,7 +33,7 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack }: 
   };
 
   return (
-    <div className="fixed inset-0 z-[230] app-scroll-surface flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm">
+    <div className={`${embedded ? "min-h-[100dvh]" : "fixed inset-0 z-[230] app-scroll-surface"} flex items-center justify-center bg-black/70 px-4 py-4 backdrop-blur-sm`}>
       <div className="w-full max-w-[560px] overflow-hidden rounded-[26px] bg-white shadow-2xl">
         <header className="border-b px-4 py-3.5">
           <div className="flex items-center gap-2.5">

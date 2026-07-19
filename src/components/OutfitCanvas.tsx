@@ -69,6 +69,33 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
 
   const isSoloDress = mainCount === 1 && ONE_PIECE_GROUP.has(mains[0].category) || (mains.length === 1 && (mains[0].subCategory?.includes("连衣裙") || mains[0].subCategory?.includes("连体")));
 
+  // Sparse outfits should use the available canvas generously. As more pieces
+  // are added, visual size steps down progressively instead of staying fixed.
+  const mainVisualSize = mainCount <= 1
+    ? { width: "min(68vw, 310px)", maxHeight: isSoloDress ? "min(58vh, 460px)" : "min(44vh, 360px)" }
+    : mainCount === 2
+      ? { width: "min(58vw, 250px)", maxHeight: "min(34vh, 300px)" }
+      : mainCount === 3
+        ? { width: "min(52vw, 215px)", maxHeight: "min(25vh, 225px)" }
+        : { width: "min(45vw, 185px)", maxHeight: "min(20vh, 180px)" };
+
+  const mainAspectRatio = (item: ClothingItem) => {
+    const label = `${item.category || ""} ${item.subCategory || ""}`;
+    if (ONE_PIECE_GROUP.has(item.category) || /连衣|连体/.test(label)) return "0.68 / 1";
+    if (/裤/.test(label)) return "0.72 / 1";
+    if (/裙/.test(label)) return "0.82 / 1";
+    if (/上衣|外套|衬衫|T恤|卫衣|毛衣|针织|夹克|大衣/.test(label)) return "1.08 / 1";
+    return "0.9 / 1";
+  };
+
+  const accessoryVisualSize = accCount <= 1
+    ? "min(24vw, 112px)"
+    : accCount === 2
+      ? "min(21vw, 94px)"
+      : accCount <= 4
+        ? "min(18vw, 78px)"
+        : "min(15vw, 66px)";
+
 
   if (isEmpty) {
     return (
@@ -82,6 +109,13 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
 
   // ── Scenario 3: only accessories, no mains ──
   if (!hasMains) {
+    const accessoryOnlySize = accCount === 1
+      ? "min(52vw, 240px)"
+      : accCount === 2
+        ? "min(38vw, 175px)"
+        : accCount <= 4
+          ? "min(28vw, 125px)"
+          : "min(21vw, 92px)";
     return (
       <div className="flex items-center justify-center h-full p-3" data-outfit-canvas="">
         <div className="h-full w-full rounded-2xl bg-neutral-100/60 overflow-hidden">
@@ -92,7 +126,7 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
                   key={item.id}
                   item={item}
                   onClick={onItemClick}
-                  style={{ width: "min(18vw, 70px)", height: "min(18vw, 70px)" }}
+                  style={{ width: accessoryOnlySize, height: accessoryOnlySize }}
                 />
               ))}
             </div>
@@ -103,7 +137,7 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
   }
 
   // ── Core layout: 核心组左 + 配饰组右 (all scenarios) ──
-  const accWidth = accCount > 0 ? 32 : 0;
+  const accWidth = accCount === 0 ? 0 : accCount === 1 ? 27 : accCount === 2 ? 30 : 34;
   const mainWidth = 100 - accWidth;
 
   return (
@@ -114,19 +148,18 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
           style={{ flex: `0 0 ${mainWidth}%`, paddingTop: "min(2vh, 0.5rem)", paddingBottom: "min(2vh, 0.5rem)" }}>
           <div className="flex flex-col items-center justify-center gap-1.5 w-full h-full">
             {mains.map((item) => {
-              const scale = isSoloDress ? 1.2 : 0.75;
-              const pxW = Math.round(200 * scale);
               return (
                 <ItemThumb
                   key={item.id}
                   item={item}
                   onClick={onItemClick}
                   style={{
-                    width: `${Math.round(44 * scale)}vw`,
-                    maxWidth: `${pxW}px`,
-                    height: isSoloDress ? "auto" : `${Math.round(48 * scale)}vw`,
-                    maxHeight: isSoloDress ? "min(50vh, 380px)" : `${Math.round(240 * scale)}px`,
-                    flex: isSoloDress ? "1 1 auto" : "0 0 auto",
+                    width: mainVisualSize.width,
+                    height: "auto",
+                    aspectRatio: mainAspectRatio(item),
+                    maxWidth: "92%",
+                    maxHeight: mainVisualSize.maxHeight,
+                    flex: "0 1 auto",
                   }}
                 />
               );
@@ -144,8 +177,9 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
                   item={item}
                   onClick={onItemClick}
                   style={{
-                    width: `min(60px, 16vw)`,
-                    height: `min(60px, 16vw)`,
+                    width: accessoryVisualSize,
+                    height: accessoryVisualSize,
+                    maxWidth: "88%",
                   }}
                 />
               ))}

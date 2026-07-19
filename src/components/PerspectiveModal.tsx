@@ -9,6 +9,7 @@ interface PerspectiveModalProps {
   onApply: (dataUrl: string) => void;
   onCancel: () => void;
   onBack: () => void;
+  embedded?: boolean;
 }
 
 /**
@@ -16,7 +17,7 @@ interface PerspectiveModalProps {
  * 点击「应用拉直」用纯前端 homography 把斜拍梯形拉成平铺矩形。
  * 全程本地、免费、无依赖。
  */
-export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack }: PerspectiveModalProps) {
+export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack, embedded = false }: PerspectiveModalProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   // 初始四角放在图片内缩一点的位置，方便用户拖到衣物边角
   const [pts, setPts] = useState<Pt[]>([
@@ -70,7 +71,7 @@ export default function PerspectiveModal({ imageUrl, onApply, onCancel, onBack }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] app-scroll-surface bg-foreground/55 px-3 py-4 backdrop-blur-md">
+    <div className={`${embedded ? "min-h-[100dvh]" : "fixed inset-0 z-[100] app-scroll-surface"} bg-foreground/55 px-3 py-4 backdrop-blur-md`}>
       <div className="mx-auto flex min-h-full w-full max-w-[600px] flex-col justify-center gap-3">
         <div className="overflow-hidden rounded-[26px] bg-background shadow-2xl">
           <header className="border-b px-4 py-3.5">

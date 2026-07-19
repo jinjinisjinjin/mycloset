@@ -39,18 +39,18 @@ function openDB(): Promise<IDBDatabase> {
 
 /** 保存图片到缓存 */
 export async function cacheImage(key: string, blob: Blob): Promise<void> {
+  const db = await openDB();
   try {
-    const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
     store.put({ key, blob, timestamp: Date.now(), size: blob.size });
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB cache transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB cache transaction aborted"));
     });
+  } finally {
     db.close();
-  } catch (e) {
-    console.warn("[imageCache] 缓存写入失败:", e);
   }
 }
 
@@ -69,10 +69,11 @@ export async function getCachedImage(key: string): Promise<string | null> {
     if (!entry) return null;
 
     // 更新时间戳
-    updateTimestamp(key).catch(() => {});
+    void updateTimestamp(key);
 
     return URL.createObjectURL(entry.blob);
-  } catch {
+  } catch (error: unknown) {
+    console.warn(`[imageCache] 缓存读取失败: ${key}`, error);
     return null;
   }
 }
@@ -90,7 +91,8 @@ export async function getCachedBlob(key: string): Promise<Blob | null> {
     });
     db.close();
     return entry ? entry.blob : null;
-  } catch {
+  } catch (error: unknown) {
+    console.warn(`[imageCache] Blob 读取失败: ${key}`, error);
     return null;
   }
 }
@@ -125,27 +127,31 @@ async function updateTimestamp(key: string): Promise<void> {
       store.put(entry);
     }
     db.close();
-  } catch {}
+  } catch (error: unknown) {
+    console.warn(`[imageCache] 更新时间戳失败: ${key}`, error);
+  }
 }
 
 /** 删除指定缓存 */
 export async function removeCachedImage(key: string): Promise<void> {
+  const db = await openDB();
   try {
-    const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
     tx.objectStore(STORE_NAME).delete(key);
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve(); // 忽略删除错误
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB delete transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB delete transaction aborted"));
     });
+  } finally {
     db.close();
-  } catch {}
+  }
 }
 
 /** 按 key 前缀批量删除（如删除某衣物的所有变体） */
 export async function removeCachedImagesByPrefix(prefix: string): Promise<void> {
+  const db = await openDB();
   try {
-    const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
     const keys = await new Promise<string[]>((resolve, reject) => {
@@ -154,8 +160,14 @@ export async function removeCachedImagesByPrefix(prefix: string): Promise<void> 
       req.onerror = () => reject(req.error);
     });
     keys.filter(k => k.startsWith(prefix)).forEach(k => store.delete(k));
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB prefix delete transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB prefix delete transaction aborted"));
+    });
+  } finally {
     db.close();
-  } catch {}
+  }
 }
 
 /** 估算当前缓存总大小 (MB) */
@@ -172,7 +184,8 @@ async function getCacheSizeMB(): Promise<number> {
     db.close();
     const total = entries.reduce((sum, e) => sum + (e.size || 0), 0);
     return total / (1024 * 1024);
-  } catch {
+  } catch (error: unknown) {
+    console.warn("[imageCache] 统计缓存大小失败:", error);
     return 0;
   }
 }
@@ -181,8 +194,8 @@ async function getCacheSizeMB(): Promise<number> {
  * LRU 淘汰：删除最旧未访问的缓存，直到低于目标大小 (MB)。
  */
 async function evictLRU(targetMB: number): Promise<void> {
+  const db = await openDB();
   try {
-    const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
 
@@ -205,13 +218,13 @@ async function evictLRU(targetMB: number): Promise<void> {
       console.log(`[imageCache] LRU 淘汰: ${entry.key}`);
     }
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB LRU transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB LRU transaction aborted"));
     });
+  } finally {
     db.close();
-  } catch (e) {
-    console.warn("[imageCache] LRU 淘汰失败:", e);
   }
 }
 
@@ -243,7 +256,9 @@ export async function checkStoragePressure(): Promise<void> {
         }
       }
     }
-  } catch {}
+  } catch (error: unknown) {
+    console.warn("[imageCache] 检查设备存储空间失败:", error);
+  }
 }
 
 /** 从 URL 生成缓存 key：提取 path 部分 */
@@ -270,9 +285,16 @@ export async function cacheUploadPreview(itemId: string, imageUrl: string): Prom
       if (existing) { URL.revokeObjectURL(existing); return; }
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000);
-      const resp = await fetch(imageUrl, { signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (!resp.ok) return;
+      let resp: Response;
+      try {
+        resp = await fetch(imageUrl, { signal: controller.signal });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+      if (!resp.ok) {
+        console.warn(`[imageCache] 图片下载失败: ${resp.status} ${imageUrl}`);
+        return;
+      }
       const cloudBlob = await resp.blob();
       // 压缩
       const compressed = await compressImage(cloudBlob, 400);
@@ -293,18 +315,23 @@ export async function cacheUploadPreview(itemId: string, imageUrl: string): Prom
 /** 压缩图片至指定最大宽度 */
 async function compressImage(blob: Blob, maxWidth: number): Promise<Blob> {
   const url = URL.createObjectURL(blob);
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const i = new Image();
-    i.onload = () => resolve(i);
-    i.onerror = reject;
-    i.src = url;
-  });
-  URL.revokeObjectURL(url);
+  let img: HTMLImageElement;
+  try {
+    img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Image decode failed"));
+      i.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
   const scale = Math.min(1, maxWidth / img.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.naturalWidth * scale);
   canvas.height = Math.round(img.naturalHeight * scale);
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context is unavailable");
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => b ? resolve(b) : reject(new Error("toBlob failed")), "image/jpeg", 0.75);

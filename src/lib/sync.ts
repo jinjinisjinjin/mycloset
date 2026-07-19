@@ -5,8 +5,7 @@
  * 双表收敛：衣橱主表 = clothing_items（含结构化列 + data JSONB）。
  * - 结构化列供 recommend-outfit Edge Function 做 SQL 筛选
  * - data JSONB 存完整 ClothingItem 对象，供登录后从云端还原
- * - wardrobe 表不再用于衣橱读写（storage.ts 的 getWardrobe/restoreCloudToLocal
- *   仍读 wardrobe 表，属待清理的死代码）
+ * - wardrobe 表不再用于衣橱读写；手动同步与恢复也统一走 clothing_items
  */
 
 import { sb } from "@/lib/supabase";
@@ -62,10 +61,10 @@ export async function syncInsert(item: ClothingItem): Promise<string | null> {
     data: item,
   };
   try {
-    const { error } = await sb.from("clothing_items").insert(body);
-    if (error) { console.warn("[sync] insert:", error.message); return null; }
+    const { error } = await sb.from("clothing_items").upsert(body, { onConflict: "id" });
+    if (error) { console.warn("[sync] upsert:", error.message); return null; }
     return item.id;
-  } catch (e) { console.warn("[sync] insert err:", e); return null; }
+  } catch (e) { console.warn("[sync] upsert err:", e); return null; }
 }
 
 export async function syncUpdate(item: ClothingItem): Promise<void> {
@@ -119,26 +118,47 @@ export async function syncLoad(): Promise<ClothingItem[] | null> {
   } catch (e) { console.warn("[sync] load err:", e); return null; }
 }
 
+interface ClothingItemRow {
+  id?: unknown;
+  data?: unknown;
+  category?: unknown;
+  image_url?: unknown;
+  name?: unknown;
+  price?: unknown;
+  created_at?: unknown;
+  sub_category?: unknown;
+  color?: unknown;
+  material?: unknown;
+  style?: unknown;
+  season?: unknown;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 /** 将 clothing_items 行还原为完整 ClothingItem */
-function rowToClothingItem(row: any): ClothingItem {
+function rowToClothingItem(row: ClothingItemRow): ClothingItem {
   // 优先用 data 列还原完整对象
   if (row.data && typeof row.data === "object") {
-    return { ...row.data, id: row.id } as ClothingItem;
+    return { ...row.data, id: String(row.id ?? "") } as ClothingItem;
   }
   // 防御性兜底：data 为 null（旧数据 / 未迁移）时用结构化列拼不完整对象
+  const color = optionalString(row.color);
+  const material = optionalString(row.material);
+  const style = optionalString(row.style);
   return {
-    id: row.id,
-    category: row.category || "其他",
-    imageUrl: row.image_url || "",
-    name: row.name || undefined,
+    id: String(row.id ?? ""),
+    category: optionalString(row.category) ?? "其他",
+    imageUrl: optionalString(row.image_url) ?? "",
+    name: optionalString(row.name),
     price: Number(row.price) || 0,
-    tags: [],
+    tags: [color, material, style].filter((value): value is string => Boolean(value)),
     tempRange: [10, 25],
-    addedAt: row.created_at || new Date().toISOString(),
-    subCategory: row.sub_category,
-    color: row.color,
-    material: row.material,
-    style: row.style,
-    season: row.season,
+    addedAt: optionalString(row.created_at) ?? new Date().toISOString(),
+    subCategory: optionalString(row.sub_category),
+    color,
+    material,
+    season: optionalString(row.season),
   };
 }

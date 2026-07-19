@@ -8,6 +8,7 @@
 
 import { sb } from "@/lib/supabase";
 import type { ClothingItem } from "@/lib/store";
+import { getGarmentRole } from "@/lib/outfitValidation";
 
 export interface AiRecommendResult {
   items: ClothingItem[];
@@ -19,6 +20,8 @@ function simplify(wardrobe: ClothingItem[]) {
   return wardrobe.filter(Boolean).map((it) => ({
     id: it.id,
     category: it.category,
+    subCategory: it.subCategory,
+    garmentRole: getGarmentRole(it),
     color: it.color,
     colorGroup: it.colorGroup,
     season: it.season,

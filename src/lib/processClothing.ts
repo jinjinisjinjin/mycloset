@@ -70,6 +70,7 @@ export async function processClothingImage(
     console.log("[processClothing] AI removeBackground done, len:", transparentUrl.length);
   } catch (err) {
     console.warn("[processClothing] AI抠图失败，启用 flood fill 去白底", err);
+    const aiFailureMessage = err instanceof Error ? err.message : String(err);
     try {
       onProgress?.("去白底");
       transparentUrl = await removeWhiteBackground(preprocessed, { tolerance: 55, minLightness: 20 });
@@ -79,7 +80,12 @@ export async function processClothingImage(
       console.error("[processClothing] flood fill 也失败", fallbackErr);
       // Never disguise the original photo as a successful cutout. The caller
       // will keep it in the upload queue and show an actionable retry error.
-      throw new Error("未能移除背景，请确认本地抠图模型已加载后重试");
+      const isModelNetworkFailure = /failed to fetch|network|load|fetch/i.test(aiFailureMessage);
+      throw new Error(
+        isModelNetworkFailure
+          ? "抠图模型资源下载失败，请检查网络后重试"
+          : "未能移除背景，请换用背景干净、与衣物反差明显的图片重试"
+      );
     }
   }
 
@@ -274,6 +280,9 @@ async function aiRemoveBg(
   const blob = await resp.blob();
 
   const resultBlob = await removeBackground(blob, {
+    ...(import.meta.env.VITE_IMGLY_ASSET_PATH
+      ? { publicPath: import.meta.env.VITE_IMGLY_ASSET_PATH }
+      : {}),
     model: "isnet_quint8",
     output: { format: "image/png", quality: 1 },
     progress: (key, loaded, total) => {

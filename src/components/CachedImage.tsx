@@ -82,15 +82,22 @@ export default function CachedImage({ src, alt, className, style, originalSrc, .
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000);
-        const resp = await fetch(fetchTarget, { mode: "cors", signal: controller.signal });
-        clearTimeout(timeoutId);
+        let resp: Response;
+        try {
+          resp = await fetch(fetchTarget, { mode: "cors", signal: controller.signal });
+        } finally {
+          clearTimeout(timeoutId);
+        }
         if (!resp.ok || cancelled) return;
         const blob = await resp.blob();
         if (!cancelled) {
           setLoaded(true);
-          cacheImage(cacheKey, blob).catch(() => {});
+          void cacheImage(cacheKey, blob).catch((error: unknown) => {
+            console.warn(`[CachedImage] 本地缓存写入失败: ${cacheKey}`, error);
+          });
         }
-      } catch {
+      } catch (error: unknown) {
+        console.warn(`[CachedImage] 后台图片更新失败: ${fetchTarget}`, error);
         if (!cancelled) setLoaded(true);
       }
     };

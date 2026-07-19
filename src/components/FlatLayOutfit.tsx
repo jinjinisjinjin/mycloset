@@ -11,7 +11,7 @@ const ZONE_MAP: Record<string, { zone: string; icon: string; order: number }> = 
   "外套":  { zone: "上装",  icon: "🧥", order: 1 },
   "上衣":  { zone: "上装",  icon: "🧥", order: 1 },
   "裤子":  { zone: "下装",  icon: "👖", order: 2 },
-  "裙子":  { zone: "下装",  order: 2 },
+  "裙子":  { zone: "下装",  icon: "👗", order: 2 },
   "鞋子":  { zone: "鞋履",  icon: "👟", order: 3 },
   "包包":  { zone: "配饰",  icon: "👜", order: 4 },
   "帽子":  { zone: "配饰",  icon: "🎩", order: 4 },
