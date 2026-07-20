@@ -6,11 +6,13 @@ const config: CapacitorConfig = {
   appName: '穿什么呀',
   // Vite 构建产物目录
   webDir: 'dist',
-  server: {
-    // 本地开发时让原生壳加载 Vite dev server（端口按你本地实际 5173/8080 调整）
-    url: 'http://localhost:5173',
-    cleartext: true,
-  },
+  // ⚠️ 封装前必须移除 server.url：正式包不能让原生壳去访问电脑上的 Vite 开发服务器
+  // （localhost 在手机上指手机自身，没有 Vite → 白屏）。
+  // 本地开发热更新时，可临时取消下面注释块：
+  // server: {
+  //   url: 'http://localhost:5173',
+  //   cleartext: true,
+  // },
 };
 
 export default config;
