@@ -3,8 +3,10 @@
 buildscript {
     
     repositories {
-        google()
-        mavenCentral()
+        // 国内镜像（无需翻墙）：阿里云完整镜像 Google Maven 与 Maven Central
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.13.0'
@@ -19,8 +21,10 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // 国内镜像（无需翻墙）：阿里云完整镜像 Google Maven 与 Maven Central
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
     }
 }
 
