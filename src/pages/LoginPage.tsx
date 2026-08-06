@@ -295,9 +295,34 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               onChange={handlePhoneChange}
               placeholder="请输入手机号"
               readOnly={codeSent}
+              onClick={() => {
+                // 已发码状态下点击号码栏即可退回编辑，不必去找「更换手机号」
+                if (codeSent) {
+                  setCodeSent(false);
+                  setCode("");
+                  setCountdown(0);
+                  setError("");
+                  setHint("");
+                }
+              }}
               className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent"
               autoFocus
             />
+            {codeSent && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCodeSent(false);
+                  setCode("");
+                  setCountdown(0);
+                  setError("");
+                  setHint("");
+                }}
+                className="ml-2 shrink-0 text-xs font-medium text-primary"
+              >
+                修改
+              </button>
+            )}
           </div>
         </div>
       )}
