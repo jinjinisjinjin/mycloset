@@ -158,12 +158,12 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       : await verifyEmailCode(email, code);
     setVerifying(false);
     if (result.ok) {
-      console.log(`[LoginPage] verify ok, isNewUser=${result.isNewUser} resetPasswordMode=${resetPasswordMode}`);
+      console.log(`[LoginPage] verify ok, isNewUser=${result.isNewUser} needsPasswordSetup=${result.needsPasswordSetup} resetPasswordMode=${resetPasswordMode}`);
       toast({ title: "登录成功" });
-      // 忘记密码流程 → 跳「重设密码」；新注册用户 → 跳「设置密码」（强制）；否则进主页
+      // 忘记密码流程 → 跳「重设密码」；新注册用户或未设过密码的老用户 → 跳「设置密码」（强制）；否则进主页
       if (resetPasswordMode) {
         navigate("/set-password", { state: { mode: "reset" }, replace: true });
-      } else if (result.isNewUser) {
+      } else if (result.isNewUser || result.needsPasswordSetup) {
         navigate("/set-password", { state: { mode: "register" }, replace: true });
       } else {
         navigate("/profile", { replace: true });

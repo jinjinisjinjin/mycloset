@@ -19,6 +19,7 @@ interface AuthResult {
   error?: string;
   alreadySent?: boolean; // 服务端已有有效验证码（软成功）：前端应显示输入框而非报错
   isNewUser?: boolean; // 短信验证后该手机号是否为新注册用户（决定注册后是否强制设密码）
+  needsPasswordSetup?: boolean; // 该账号是否需要设置密码（新用户或已注册但未设过密码都为 true）
 }
 
 interface SendSmsCodeResponse {
@@ -33,6 +34,7 @@ interface VerifySmsCodeResponse {
   access_token?: string;
   refresh_token?: string;
   isNewUser?: boolean;
+  needsPasswordSetup?: boolean;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -233,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (rememberAccount) saveAccount(full);
       else removeAccount(full);
       await refresh();
-      return { ok: true, isNewUser: data.isNewUser === true };
+      return { ok: true, isNewUser: data.isNewUser === true, needsPasswordSetup: data.needsPasswordSetup === true };
     } catch (error: unknown) {
       return { ok: false, error: await getFunctionErrorMessage(error, "验证码验证失败") };
     }

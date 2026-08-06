@@ -136,6 +136,16 @@ serve(async (req) => {
     const existing = target ? await findUserByPhone(target) : null;
     // 用于前端判断：新注册用户需在登录后强制设置密码；已注册用户直接进主页
     let isNewUser = !existing;
+    // 是否需要跳「设置密码」页：新创建的用户、或已注册但从未真正设过密码的用户都应为 true
+    // 以 app_metadata.password_set 标记为准（老用户此前随机密码建号、从未设过，标记缺失即视为未设）
+    let needsPasswordSetup: boolean;
+    if (isNewUser) {
+      needsPasswordSetup = true;
+    } else {
+      const pwSet = (existing as { app_metadata?: { password_set?: boolean } } | null)
+        ?.app_metadata?.password_set;
+      needsPasswordSetup = !pwSet;
+    }
     if (existing) {
       // 已注册：更新临时密码并规范化手机号格式，随后走登录
       const { error: updateErr } = await supabase.auth.admin.updateUserById(existing.id, {
@@ -156,6 +166,7 @@ serve(async (req) => {
         phone: normalized,
         phone_confirm: true,
         password: tempPassword,
+        app_metadata: { password_set: false },
       });
       if (createErr || !created?.user) {
         if (createErr && /already|exists|registered/i.test(createErr.message)) {
@@ -166,6 +177,7 @@ serve(async (req) => {
               phone: normalized,
               phone_confirm: true,
               password: tempPassword,
+              app_metadata: { password_set: false },
             });
             if (updErr) {
               console.error("Fallback update error:", updErr);
@@ -208,14 +220,15 @@ serve(async (req) => {
       });
     }
 
-    // 诊断日志：新注册用户应在登录后跳「设置密码」页；若 isNewUser 异常会导致直接进主页
-    console.log(`[verify] isNewUser=${isNewUser} existing=${!!existing} phone=${normalized}`);
+    // 诊断日志：新注册用户应在登录后跳「设置密码」页；若 needsPasswordSetup 异常会导致直接进主页
+    console.log(`[verify] isNewUser=${isNewUser} needsPasswordSetup=${needsPasswordSetup} existing=${!!existing} phone=${normalized}`);
 
     return new Response(
       JSON.stringify({
         access_token: signInData.session.access_token,
         refresh_token: signInData.session.refresh_token,
         isNewUser,
+        needsPasswordSetup,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

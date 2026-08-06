@@ -57,6 +57,7 @@ serve(async (req) => {
 
     const { error: updateErr } = await supabase.auth.admin.updateUserById(userData.user.id, {
       password,
+      app_metadata: { password_set: true },
     });
     if (updateErr) {
       console.error("set-password update error:", updateErr);
