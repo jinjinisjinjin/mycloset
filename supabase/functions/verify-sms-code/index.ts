@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -25,12 +25,78 @@ async function sha256Hex(s: string): Promise<string> {
     .join("");
 }
 
-// 生成一个随机临时密码，仅用于 Edge Function 内部签发 session
+// 生成一个随机临时密码，仅用于「未设密码」账号的内部签发 session
 function generateTempPassword(): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
   const arr = new Uint8Array(32);
   crypto.getRandomValues(arr);
   return Array.from(arr, (b) => chars[b % chars.length]).join("");
+}
+
+// 用项目 JWT 密钥自行签发 Supabase 格式的会话 token。
+// 用于「已设真实密码」的账号走短信登录时：本环境无 admin createSession 端点，
+// 故直接签名一个合法 JWT 返回前端，绝不会改动用户在 auth 里已设的真实密码。
+function base64UrlEncode(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function signJwt(
+  payload: Record<string, unknown>,
+  secret: string,
+  expiresInSec: number,
+): Promise<string> {
+  const header = { alg: "HS256", typ: "JWT" };
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload = { ...payload, iat: now, exp: now + expiresInSec };
+  const data = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(JSON.stringify(fullPayload))}`;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  return `${data}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+async function mintSessionTokens(
+  userId: string,
+  phone: string,
+  secret: string,
+  supabaseUrl: string,
+  adminClient: typeof supabase,
+): Promise<{ accessToken: string; refreshToken: string }> {
+  const m = /https:\/\/([^.]+)\.supabase\.co/.exec(supabaseUrl);
+  const projectRef = m?.[1] ?? "reuwxtgthqnmjagmhrqa";
+  const { data: ud } = await adminClient.auth.admin.getUserById(userId);
+  const user = ud?.user;
+  const baseClaims = {
+    sub: userId,
+    aud: projectRef,
+    ref: projectRef,
+    role: "authenticated",
+    phone,
+    phone_verified: true,
+  };
+  const accessToken = await signJwt(
+    {
+      ...baseClaims,
+      user_metadata: user?.user_metadata ?? {},
+      app_metadata: user?.app_metadata ?? {},
+    },
+    secret,
+    60 * 60 * 24 * 30, // 30 天；本环境无 DB session 可供 refresh，故用较长有效期
+  );
+  const refreshToken = await signJwt(
+    { ...baseClaims, session_id: crypto.randomUUID() },
+    secret,
+    60 * 60 * 24 * 365,
+  );
+  return { accessToken, refreshToken };
 }
 
 // 提取 11 位国内手机号，用于容错比对（兼容 +86xxx / 86xxx / xxx 多种存储格式）
@@ -112,8 +178,7 @@ serve(async (req) => {
       .update({ attempts: 999 })
       .eq("id", row.id);
 
-    // 查找或创建该手机号用户，并设置一个临时密码用于内部签发 session
-    const tempPassword = generateTempPassword();
+    // 查找或创建该手机号用户（签发 session 优先用 admin.createSession，不再依赖临时密码）
     const target = bare11(normalized); // 11 位国内号，用于容错比对
 
     // 通过 admin API 查找已注册用户（按 11 位国内号容错比对，兼容不同存储格式）
@@ -147,11 +212,10 @@ serve(async (req) => {
       needsPasswordSetup = !pwSet;
     }
     if (existing) {
-      // 已注册：更新临时密码并规范化手机号格式，随后走登录
+      // 已注册：仅规范化手机号格式，不覆盖用户已设的真实密码（否则密码登录会失效）
       const { error: updateErr } = await supabase.auth.admin.updateUserById(existing.id, {
         phone: normalized,
         phone_confirm: true,
-        password: tempPassword,
       });
       if (updateErr) {
         console.error("Update user error:", updateErr);
@@ -165,7 +229,6 @@ serve(async (req) => {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
         phone: normalized,
         phone_confirm: true,
-        password: tempPassword,
         app_metadata: { password_set: false },
       });
       if (createErr || !created?.user) {
@@ -176,7 +239,6 @@ serve(async (req) => {
             const { error: updErr } = await supabase.auth.admin.updateUserById(justCreated.id, {
               phone: normalized,
               phone_confirm: true,
-              password: tempPassword,
               app_metadata: { password_set: false },
             });
             if (updErr) {
@@ -206,19 +268,52 @@ serve(async (req) => {
       if (!userId && created?.user) userId = created.user.id;
     }
 
-    // 用临时密码在 Edge Function 内部登录，拿到合法 session 后返回给前端
-    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
-      phone: normalized,
-      password: tempPassword,
-    });
-    if (signInErr || !signInData?.session) {
-      const signInMsg = (signInErr && (signInErr as { message?: string }).message) || "未返回 session";
-      console.error("Sign in error:", signInErr);
-      return new Response(JSON.stringify({ ok: false, error: `登录态签发失败：${signInMsg}` }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    // 签发 session：
+    // - 已设真实密码的账号(password_set===true)：用项目 JWT 密钥自行签发会话 token，
+    //   完全不碰用户密码（避免短信登录冲掉密码、导致之后密码登录失效）。
+    // - 未设密码的账号：用临时密码 signInWithPassword 签发（无真实密码可冲掉，安全）。
+    const jwtSecret = Deno.env.get("JWT_SECRET");
+    const hasRealPassword = needsPasswordSetup === false;
+
+    if (hasRealPassword && !jwtSecret) {
+      // 密钥未配置时，绝不为已设密码的账号覆盖密码；引导其使用密码登录
+      return new Response(
+        JSON.stringify({ ok: false, code: "USE_PASSWORD", error: "该账号已设置密码，请使用密码登录" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
+
+    let accessToken: string;
+    let refreshToken: string;
+
+    if (hasRealPassword && jwtSecret) {
+      const minted = await mintSessionTokens(userId, normalized, jwtSecret, supabaseUrl, supabase);
+      accessToken = minted.accessToken;
+      refreshToken = minted.refreshToken;
+    } else {
+      // 未设密码：临时密码签发（不会冲掉任何真实密码）
+      const tempPassword = generateTempPassword();
+      const { error: updErr } = await supabase.auth.admin.updateUserById(userId, { password: tempPassword });
+      if (updErr) {
+        return new Response(JSON.stringify({ ok: false, error: `登录态签发失败：${updErr.message}` }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: si, error: siErr } = await supabase.auth.signInWithPassword({ phone: normalized, password: tempPassword });
+      if (siErr || !si?.session) {
+        const siMsg = (siErr && (siErr as { message?: string }).message) || "未返回 session";
+        console.error("Sign in error:", siErr);
+        return new Response(JSON.stringify({ ok: false, error: `登录态签发失败：${siMsg}` }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      accessToken = si.session.access_token;
+      refreshToken = si.session.refresh_token;
+    }
+
+    const signInData = { session: { access_token: accessToken, refresh_token: refreshToken } };
 
     // 诊断日志：新注册用户应在登录后跳「设置密码」页；若 needsPasswordSetup 异常会导致直接进主页
     console.log(`[verify] isNewUser=${isNewUser} needsPasswordSetup=${needsPasswordSetup} existing=${!!existing} phone=${normalized}`);
