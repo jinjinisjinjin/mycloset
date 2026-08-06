@@ -9,10 +9,14 @@ import {
   type User,
 } from "@supabase/supabase-js";
 import { sb, removeAccount, saveAccount } from "@/lib/supabase";
+import { safeSetItem } from "@/lib/storageGuard";
 import { setActiveProfileId } from "@/lib/store";
 import { syncProfileOnLogin } from "@/lib/profileSync";
 
 const AUTH_CACHE_KEY = "sk_auth_test_user";
+// 自有登录态兜底存储 key：Capacitor 下 Supabase 默认存储在 app 重启后恢复不可靠，
+// 这里额外存一份完整 session，启动时若 Supabase 默认恢复为空则用它兜底恢复。
+const PERSIST_SESSION_KEY = "sk_auth_session";
 
 interface AuthResult {
   ok: boolean;
@@ -171,17 +175,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.warn("[auth] 登录后资料同步失败", error);
       });
     }
+    // 同步兜底持久化：有登录态就存一份完整 session，无登录态（登出）就清掉
+    try {
+      if (session) safeSetItem(PERSIST_SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(PERSIST_SESSION_KEY);
+    } catch (error: unknown) {
+      console.warn("[auth] 兜底登录态持久化失败", error);
+    }
   }, []);
 
   const refresh = useCallback(async () => {
     try {
       const { data, error } = await sb.auth.getSession();
+      let session = data?.session ?? null;
+      if (!session) {
+        // 兜底恢复：Supabase 默认存储在 Capacitor 下重启后可能读不到，用自有 key 救回登录态
+        const raw = localStorage.getItem(PERSIST_SESSION_KEY);
+        if (raw) {
+          try {
+            const saved = JSON.parse(raw) as Session & { expires_at?: number };
+            const nowSec = Math.floor(Date.now() / 1000);
+            const exp = saved.expires_at ?? 0;
+            if (exp === 0 || exp > nowSec) {
+              const { error: setErr } = await sb.auth.setSession({
+                access_token: saved.access_token,
+                refresh_token: saved.refresh_token,
+              });
+              if (!setErr) {
+                const r2 = await sb.auth.getSession();
+                session = r2.data.session ?? saved;
+                console.log("[auth] 已从本地兜底恢复登录态");
+              } else {
+                console.warn("[auth] 兜底恢复失败", setErr);
+              }
+            } else {
+              console.log("[auth] 本地登录态已过期，需重新登录");
+              localStorage.removeItem(PERSIST_SESSION_KEY);
+            }
+          } catch (parseError: unknown) {
+            console.warn("[auth] 解析本地登录态失败", parseError);
+          }
+        }
+      }
       if (error) {
         console.warn("[auth] 会话恢复失败", error);
         setState((previous) => ({ ...previous, loading: false }));
         return;
       }
-      applySession(data.session ?? null);
+      applySession(session);
     } catch (error: unknown) {
       console.warn("[auth] 会话恢复异常", getAuthErrorMessage(error, "未知错误"), error);
       setState((previous) => ({ ...previous, loading: false }));
@@ -317,6 +358,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     try {
       localStorage.removeItem(AUTH_CACHE_KEY);
+      localStorage.removeItem(PERSIST_SESSION_KEY);
     } catch (error: unknown) {
       console.warn("[auth] 清理本地登录缓存失败", error);
     }
