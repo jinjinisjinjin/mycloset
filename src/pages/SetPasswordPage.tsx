@@ -22,10 +22,10 @@ export default function SetPasswordPage() {
     mode === "register" ? "设置登录密码" : mode === "reset" ? "重设登录密码" : "修改登录密码";
   const subtitle =
     mode === "register"
-      ? "为账号设置一个密码，以后可用「手机号 + 密码」直接登录"
+      ? "设置后可用「手机号 + 密码」直接登录"
       : mode === "reset"
         ? "请设置一个新的登录密码"
-        : "设置一个新密码，用于「手机号 + 密码」登录";
+        : "";
 
   const handleSubmit = async () => {
     setError("");
@@ -74,7 +74,7 @@ export default function SetPasswordPage() {
         </h1>
       </div>
 
-      <p className="text-xs text-muted-foreground mb-6 text-center">{subtitle}</p>
+      {subtitle && <p className="text-xs text-muted-foreground mb-6 text-center">{subtitle}</p>}
 
       <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
         <input
@@ -107,10 +107,6 @@ export default function SetPasswordPage() {
       >
         {submitting ? "提交中..." : "确认"}
       </button>
-
-      <p className="text-[10px] text-muted-foreground text-center mt-3">
-        密码用于「手机号 + 密码」登录，与短信验证码登录互不影响
-      </p>
     </div>
   );
 }

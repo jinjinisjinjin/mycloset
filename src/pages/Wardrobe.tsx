@@ -1305,29 +1305,29 @@ export default function Wardrobe() {
           {/* AI 自动识别状态提示 */}
           {batchClassifyMode && (
             autoTagging ? (
-              <div className="relative mb-3 overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-fuchsia-500 px-4 py-3 text-white shadow-sm animate-fade-in">
-                <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+              <div className="relative mb-3 overflow-hidden rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-blue-50 px-4 py-3 text-blue-900 shadow-sm animate-fade-in">
+                <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/50 to-transparent" />
                 <div className="relative flex items-center gap-2.5">
-                  <div className="shrink-0 rounded-full bg-white/25 p-1.5 backdrop-blur-sm">
+                  <div className="shrink-0 rounded-full bg-blue-500/10 p-1.5 text-blue-600">
                     <Sparkles size={16} className="animate-pulse" />
                   </div>
                   <div className="min-w-0 leading-tight">
-                    <p className="text-[13px] font-semibold tracking-wide">AI 正在识别衣物标签…</p>
-                    <p className="text-[10px] text-white/80">智能分析品类 · 风格 · 场景，请稍候</p>
+                    <p className="text-[13px] font-semibold tracking-wide text-blue-800">AI 正在识别衣物标签…</p>
+                    <p className="text-[10px] text-blue-600/80">智能分析品类 · 风格 · 场景，请稍候</p>
                   </div>
-                  <Loader2 size={18} className="ml-auto shrink-0 animate-spin opacity-90" />
+                  <Loader2 size={18} className="ml-auto shrink-0 animate-spin text-blue-500 opacity-90" />
                 </div>
               </div>
             ) : (
-              <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50 px-4 py-2.5 animate-fade-in">
-                <div className="shrink-0 rounded-full bg-emerald-500/15 p-1.5 text-emerald-600">
+              <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-blue-100 bg-blue-50/80 px-4 py-2.5 animate-fade-in">
+                <div className="shrink-0 rounded-full bg-blue-500/10 p-1.5 text-blue-600">
                   <Sparkles size={16} />
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <p className="text-[13px] font-semibold text-emerald-700">AI 已自动识别标签</p>
-                  <p className="text-[10px] text-emerald-600/80">已为你填好，可直接保存或微调</p>
+                  <p className="text-[13px] font-semibold text-blue-800">AI 已自动识别标签</p>
+                  <p className="text-[10px] text-blue-600/80">已为你填好，可直接保存或微调</p>
                 </div>
-                <CheckCircle2 size={18} className="ml-auto shrink-0 text-emerald-500" />
+                <CheckCircle2 size={18} className="ml-auto shrink-0 text-blue-500" />
               </div>
             )
           )}

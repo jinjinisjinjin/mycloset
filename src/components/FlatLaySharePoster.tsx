@@ -241,17 +241,21 @@ export default function FlatLaySharePoster({
 
           {/* ═══ Outfit image ═══ */}
           {thumbnail ? (
-            <div className="mb-3 rounded-2xl bg-[#FAFAFA] p-2 flex items-center justify-center">
+            <div className="mb-4 rounded-2xl bg-white p-3 flex items-center justify-center relative overflow-hidden">
+              {/* 柔和径向背景：让抠图衣物与海报背景自然过渡，不割裂 */}
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_60%,rgba(230,238,255,0.55),rgba(247,249,252,0.2)_55%,transparent_80%)]" />
+              {/* 边缘渐变晕影：四周向中心透明，衣物边缘柔和融入海报 */}
+              <div className="absolute inset-0 shadow-[inset_0_0_50px_18px_rgba(255,255,255,0.92)]" />
               <img
                 src={thumbnail}
                 alt="穿搭"
                 crossOrigin="anonymous"
-                className="w-full h-auto rounded-xl"
-                style={{ maxHeight: "52vh", objectFit: "contain" }}
+                className="relative z-10 w-full h-auto rounded-xl drop-shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
+                style={{ maxHeight: "50vh", objectFit: "contain" }}
               />
             </div>
           ) : (
-            <div className="mb-3 rounded-2xl bg-[#FAFAFA] h-40 flex flex-col items-center justify-center gap-2">
+            <div className="mb-4 rounded-2xl bg-neutral-50 h-40 flex flex-col items-center justify-center gap-2">
               <p className="text-xs text-muted-foreground">{preparing ? "正在生成穿搭预览…" : "暂无穿搭图"}</p>
               {preparing && <span className="text-[10px] text-neutral-400">图片较多时可能需要几秒</span>}
             </div>

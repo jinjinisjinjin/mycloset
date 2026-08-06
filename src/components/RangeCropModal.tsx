@@ -11,6 +11,7 @@ interface RangeCropModalProps {
 
 export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, embedded = false }: RangeCropModalProps) {
   const [crop, setCrop] = useState({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 });
+  const [dragging, setDragging] = useState<null | "move" | "nw" | "ne" | "sw" | "se">(null);
   const imageWrapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<null | { mode: "move" | "nw" | "ne" | "sw" | "se"; x: number; y: number; crop: typeof crop }>(null);
 
@@ -23,6 +24,12 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, em
     event.stopPropagation();
     const pos = pointerPosition(event);
     dragRef.current = { mode, ...pos, crop };
+    setDragging(mode);
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+    setDragging(null);
   };
 
   const moveCrop = (event: React.PointerEvent) => {
@@ -74,18 +81,18 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, em
           <p className="mt-1.5 text-xs leading-5 text-muted-foreground">拖动蓝框，只保留需要抠图的衣物区域。</p>
         </header>
         <div className="m-3 flex h-[58vh] max-h-[560px] items-center justify-center overflow-hidden rounded-xl bg-neutral-100 p-3">
-          <div ref={imageWrapRef} className="relative max-h-full max-w-full touch-none" onPointerMove={moveCrop} onPointerUp={() => { dragRef.current = null; }} onPointerLeave={() => { dragRef.current = null; }}>
+          <div ref={imageWrapRef} className="relative max-h-full max-w-full touch-none" onPointerMove={moveCrop} onPointerUp={endDrag} onPointerLeave={endDrag}>
             <img src={imageUrl} alt="衣物范围预览" className="block max-h-[54vh] max-w-full select-none object-contain" draggable={false} />
             <div
-              className="absolute cursor-move border-2 border-blue-500 bg-blue-500/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]"
+              className={`absolute cursor-move border-2 bg-blue-500/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)] transition-colors ${dragging ? "border-blue-400" : "border-blue-500"}`}
               style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
               onPointerDown={(event) => startDrag(event, "move")}
             >
-              {/* 四角调整手柄：16px 圆点，白边蓝底 */}
-              <div className="absolute -top-2 -left-2 h-4 w-4 cursor-nw-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "nw")} />
-              <div className="absolute -top-2 -right-2 h-4 w-4 cursor-ne-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "ne")} />
-              <div className="absolute -bottom-2 -left-2 h-4 w-4 cursor-sw-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "sw")} />
-              <div className="absolute -bottom-2 -right-2 h-4 w-4 cursor-se-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "se")} />
+              {/* 四角调整手柄：外层 40px 透明触控区 + 内层 18px 视觉圆点，拖拽时放大并加光环 */}
+              <Handle mode="nw" dragging={dragging} onStart={startDrag} />
+              <Handle mode="ne" dragging={dragging} onStart={startDrag} />
+              <Handle mode="sw" dragging={dragging} onStart={startDrag} />
+              <Handle mode="se" dragging={dragging} onStart={startDrag} />
             </div>
           </div>
         </div>
@@ -94,6 +101,42 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, em
           <button type="button" onClick={() => void cropImage(imageUrl, crop).then(onApply)} className="h-11 flex-1 rounded-xl bg-primary text-sm font-medium text-primary-foreground">确认范围并抠图</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function Handle({
+  mode,
+  dragging,
+  onStart,
+}: {
+  mode: "nw" | "ne" | "sw" | "se";
+  dragging: null | "move" | "nw" | "ne" | "sw" | "se";
+  onStart: (event: React.PointerEvent, mode: "move" | "nw" | "ne" | "sw" | "se") => void;
+}) {
+  const active = dragging === mode;
+  const cursorMap: Record<string, string> = {
+    nw: "cursor-nw-resize",
+    ne: "cursor-ne-resize",
+    sw: "cursor-sw-resize",
+    se: "cursor-se-resize",
+  };
+  const posMap: Record<string, string> = {
+    nw: "-top-5 -left-5",
+    ne: "-top-5 -right-5",
+    sw: "-bottom-5 -left-5",
+    se: "-bottom-5 -right-5",
+  };
+  return (
+    <div
+      className={`absolute ${posMap[mode]} flex h-10 w-10 items-center justify-center ${cursorMap[mode]}`}
+      onPointerDown={(event) => onStart(event, mode)}
+    >
+      <div
+        className={`h-[18px] w-[18px] rounded-full border-[2.5px] border-white bg-blue-500 shadow-md transition-transform duration-150 ${
+          active ? "scale-125 bg-blue-400 ring-2 ring-blue-300/60" : ""
+        }`}
+      />
     </div>
   );
 }
