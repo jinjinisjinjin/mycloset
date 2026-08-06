@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, Cloud, CloudOff, LogIn, LogOut } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, Cloud, CloudOff, LogIn, LogOut, Lock } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -195,6 +195,8 @@ export default function ProfilePage() {
     { icon: Pencil, label: "编辑资料", path: "/profile/edit" },
     { icon: Palette, label: "偏好风格", path: "/profile/style" },
     { icon: Info, label: "关于我们", path: "/profile/about" },
+    // 修改密码仅登录后可见（需要登录态 JWT 才能调用 set-password）
+    ...(user ? [{ icon: Lock, label: "修改密码", path: "/set-password" }] : []),
   ];
 
   return (
@@ -395,7 +397,7 @@ export default function ProfilePage() {
         {user && (
           <button
             onClick={() => setShowLogoutDialog(true)}
-            className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-red-50 transition-colors text-left"
+            className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-red-50 transition-colors text-left border-t border-[#F0F0F0]"
           >
             <div className="w-8 h-8 rounded-lg bg-red-50 flex items-center justify-center shrink-0">
               <LogOut size={16} className="text-red-400" />

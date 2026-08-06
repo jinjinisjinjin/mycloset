@@ -46,8 +46,12 @@ export default function SetPasswordPage() {
     setSubmitting(false);
     if (result.ok) {
       toast({ title: "密码设置成功" });
-      // 强制模式（注册/找回）成功后进入主页；管理模式下返回设置页
-      navigate(mode === "manage" ? "/settings" : "/profile", { replace: true });
+      // 强制模式（注册/找回）成功后进入主页；管理模式下返回来源页（个人主页或账号设置）
+      if (mode === "manage") {
+        navigate(-1);
+      } else {
+        navigate("/profile", { replace: true });
+      }
     } else {
       setError(result.error || "密码设置失败，请重试");
     }
@@ -58,7 +62,7 @@ export default function SetPasswordPage() {
       <div className="flex items-center mb-3">
         {!forced && (
           <button
-            onClick={() => navigate("/settings")}
+            onClick={() => navigate(-1)}
             className="btn-icon w-10 h-10 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10"
             aria-label="返回"
           >
