@@ -18,6 +18,15 @@ import { syncInsert, syncLoad } from "@/lib/sync";
 const BUCKET = "clothing-images";
 const CACHE_MAX_WIDTH = 600;
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise
+      .then((value) => { clearTimeout(timer); resolve(value); })
+      .catch((error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "object" && error !== null && "message" in error) {
@@ -133,10 +142,14 @@ export async function uploadAvatar(base64DataUrl: string, userId: string): Promi
 
   try {
     const path = `avatars/${userId}.jpg`;
-    const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
-      upsert: true,
-      contentType: blob.type || "image/jpeg",
-    });
+    const { error } = await withTimeout(
+      sb.storage.from(BUCKET).upload(path, blob, {
+        upsert: true,
+        contentType: blob.type || "image/jpeg",
+      }),
+      20000,
+      "头像上传超时，请检查网络后重试",
+    );
     if (error) {
       console.error("[头像上传] Storage 上传失败:", error.message);
       return "";
@@ -171,16 +184,20 @@ export async function uploadToStorage(
       return base64DataUrl;
     }
     const ext = blob.type.includes("png") ? "png" : "jpg";
-    const path = `${itemId}/${variant}.${ext}`;
-    try {
-      const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
-        upsert: true,
-        contentType: blob.type,
-      });
-      if (error) {
-        console.warn("[storage] 本地图迁移云端失败:", error.message);
-        return base64DataUrl;
-      }
+      const path = `${itemId}/${variant}.${ext}`;
+      try {
+        const { error } = await withTimeout(
+          sb.storage.from(BUCKET).upload(path, blob, {
+            upsert: true,
+            contentType: blob.type,
+          }),
+          20000,
+          "本地图迁移云端超时，请检查网络后重试",
+        );
+        if (error) {
+          console.warn("[storage] 本地图迁移云端失败:", error.message);
+          return base64DataUrl;
+        }
       const { data } = sb.storage.from(BUCKET).getPublicUrl(path);
       void cacheImage(cacheKeyFromUrl(data.publicUrl), blob).catch((error: unknown) => {
         console.warn("[storage] 云端图片本地缓存失败:", error);
@@ -211,10 +228,14 @@ export async function uploadToStorage(
   const ext = blob.type.includes("jpeg") || blob.type.includes("jpg") ? "jpg" : "png";
   const path = `${itemId}/${variant}.${ext}`;
   try {
-    const { error } = await sb.storage.from(BUCKET).upload(path, blob, {
-      upsert: true,
-      contentType: blob.type,
-    });
+    const { error } = await withTimeout(
+      sb.storage.from(BUCKET).upload(path, blob, {
+        upsert: true,
+        contentType: blob.type,
+      }),
+      20000,
+      "图片上传超时，请检查网络后重试",
+    );
     if (error) {
       console.warn("[storage] 图片上传失败，保留原始数据:", error.message);
       return base64DataUrl;

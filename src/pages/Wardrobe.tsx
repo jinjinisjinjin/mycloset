@@ -970,6 +970,7 @@ export default function Wardrobe() {
     };
     batchAccumulatorRef.current.push(item);
     advanceToNextOrFinish();
+    setIsUploading(false);
     } catch (error: unknown) {
       console.error("[BatchClassify] 错误:", error);
       toast({ title: "上传失败，请点击重试", description: getErrorMessage(error, "请稍后重试"), variant: "destructive" });
