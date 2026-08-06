@@ -25,6 +25,14 @@ async function sha256Hex(s: string): Promise<string> {
     .join("");
 }
 
+// 生成一个随机临时密码，仅用于 Edge Function 内部签发 session
+function generateTempPassword(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
+  const arr = new Uint8Array(32);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => chars[b % chars.length]).join("");
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -97,7 +105,8 @@ serve(async (req) => {
       .update({ attempts: 999 })
       .eq("id", row.id);
 
-    // 查找或创建该手机号用户
+    // 查找或创建该手机号用户，并设置一个临时密码用于内部签发 session
+    const tempPassword = generateTempPassword();
     let userId: string | null = null;
     const { data: existing } = await supabase
       .schema("auth")
@@ -107,10 +116,22 @@ serve(async (req) => {
       .maybeSingle();
     if (existing?.id) {
       userId = existing.id;
+      const { error: updateErr } = await supabase.auth.admin.updateUserById(userId, {
+        password: tempPassword,
+        phone_confirm: true,
+      });
+      if (updateErr) {
+        console.error("Update user password error:", updateErr);
+        return new Response(JSON.stringify({ ok: false, error: "账号更新失败，请重试" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     } else {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
         phone: normalized,
         phone_confirm: true,
+        password: tempPassword,
       });
       if (createErr || !created?.user) {
         console.error("Create user error:", createErr);
@@ -122,12 +143,13 @@ serve(async (req) => {
       userId = created.user.id;
     }
 
-    // 签发登录态
-    const { data: sess, error: sessErr } = await supabase.auth.admin.generateSession({
-      userId,
+    // 用临时密码在 Edge Function 内部登录，拿到合法 session 后返回给前端
+    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+      phone: normalized,
+      password: tempPassword,
     });
-    if (sessErr || !sess?.session) {
-      console.error("Generate session error:", sessErr);
+    if (signInErr || !signInData?.session) {
+      console.error("Sign in error:", signInErr);
       return new Response(JSON.stringify({ ok: false, error: "登录态签发失败，请重试" }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -136,8 +158,8 @@ serve(async (req) => {
 
     return new Response(
       JSON.stringify({
-        access_token: sess.session.access_token,
-        refresh_token: sess.session.refresh_token,
+        access_token: signInData.session.access_token,
+        refresh_token: signInData.session.refresh_token,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
