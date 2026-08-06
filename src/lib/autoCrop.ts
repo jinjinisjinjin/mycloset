@@ -77,8 +77,8 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
   const trimRatio = (contentW * contentH) / (width * height);
   if (trimRatio > 0.92) return null;
 
-  // Add small padding to prevent edge clipping
-  const pad = Math.max(2, Math.round(Math.min(contentW, contentH) * 0.02));
+  // Add small padding to prevent edge clipping (keep it tight to avoid visible background lines)
+  const pad = Math.max(1, Math.round(Math.min(contentW, contentH) * 0.01));
   return {
     left: Math.max(0, left - pad),
     top: Math.max(0, top - pad),

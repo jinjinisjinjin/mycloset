@@ -10,7 +10,7 @@ interface OutfitCanvasProps {
 }
 
 /** Auto-cropped image — trims white/transparent padding on mount */
-function CroppedImage({ src, alt }: { src: string; alt: string }) {
+function CroppedImage({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
   const [cropped, setCropped] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
@@ -23,9 +23,9 @@ function CroppedImage({ src, alt }: { src: string; alt: string }) {
   }, [src]);
 
   if (cropped) {
-    return <CachedImage src={cropped} alt={alt} className="w-full h-full object-contain" originalSrc={src} />;
+    return <CachedImage src={cropped} alt={alt} className={`w-full h-full object-contain ${className}`} originalSrc={src} />;
   }
-  return <CachedImage src={src} alt={alt} className="w-full h-full object-contain" originalSrc={src} />;
+  return <CachedImage src={src} alt={alt} className={`w-full h-full object-contain ${className}`} originalSrc={src} />;
 }
 
 function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (item: ClothingItem) => void; style: React.CSSProperties }) {
@@ -39,7 +39,11 @@ function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (it
       style={style}
     >
       {src ? (
-        <CroppedImage src={src} alt="" />
+        <CroppedImage
+          src={src}
+          alt=""
+          className="drop-shadow-[0_3px_5px_rgba(0,0,0,0.12)]"
+        />
       ) : (
         <div className="w-full h-full flex items-center justify-center">
           <span className="text-[10px] text-neutral-300 truncate px-1">{item.name || item.category}</span>
@@ -50,6 +54,19 @@ function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (it
 }
 
 /** Pure-render adaptive canvas. No text, no borders, only images. */
+/** 核心衣物按「上装 → 外套/西装 → 连衣裙 → 下装」顺序由上到下排列 */
+function sortMains(items: ClothingItem[]): ClothingItem[] {
+  const order: Record<string, number> = {
+    外套: 1,
+    西装: 2,
+    上衣: 3,
+    连衣裙: 4,
+    裤子: 5,
+    裙子: 6,
+  };
+  return [...items].sort((a, b) => (order[a.category] ?? 99) - (order[b.category] ?? 99));
+}
+
 export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) {
   const { mains, accessories } = useMemo(() => {
     const m: ClothingItem[] = [];
@@ -58,7 +75,7 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
       if (classifyGroup(item.category) === "main") m.push(item);
       else a.push(item);
     }
-    return { mains: m, accessories: a };
+    return { mains: sortMains(m), accessories: a };
   }, [items]);
 
   const accCount = accessories.length;
@@ -142,11 +159,13 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
 
   return (
     <div data-outfit-canvas="" className="flex justify-center h-full overflow-hidden" style={{ padding: "0.5rem 0.5rem 0 0.5rem" }}>
-      <div className="h-full w-full rounded-2xl bg-neutral-100/60 overflow-hidden flex gap-1.5 p-1.5">
+      <div className="h-full w-full rounded-2xl bg-[#F7F7F7] overflow-hidden flex gap-2 p-2">
         {/* 左侧：核心组 */}
-        <div className="rounded-2xl bg-white flex flex-col items-center justify-center overflow-hidden"
-          style={{ flex: `0 0 ${mainWidth}%`, paddingTop: "min(2vh, 0.5rem)", paddingBottom: "min(2vh, 0.5rem)" }}>
-          <div className="flex flex-col items-center justify-center gap-1.5 w-full h-full">
+        <div
+          className="flex flex-col items-center justify-center overflow-hidden"
+          style={{ flex: `0 0 ${mainWidth}%` }}
+        >
+          <div className="flex flex-col items-center justify-center gap-3 w-full h-full py-2">
             {mains.map((item) => {
               return (
                 <ItemThumb
@@ -168,9 +187,11 @@ export default function OutfitCanvas({ items, onItemClick }: OutfitCanvasProps) 
         </div>
         {/* 右侧：配饰组 */}
         {accCount > 0 && (
-          <div className="rounded-2xl bg-white flex flex-col items-center justify-center overflow-hidden"
-            style={{ flex: `0 0 ${accWidth}%` }}>
-            <div className="flex flex-col items-center justify-center gap-1 w-full h-full">
+          <div
+            className="flex flex-col items-center justify-center overflow-hidden"
+            style={{ flex: `0 0 ${accWidth}%` }}
+          >
+            <div className="flex flex-col items-center justify-center gap-2 w-full h-full py-2">
               {accessories.map((item) => (
                 <ItemThumb
                   key={item.id}
