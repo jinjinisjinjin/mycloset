@@ -158,6 +158,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       : await verifyEmailCode(email, code);
     setVerifying(false);
     if (result.ok) {
+      console.log(`[LoginPage] verify ok, isNewUser=${result.isNewUser} resetPasswordMode=${resetPasswordMode}`);
       toast({ title: "登录成功" });
       // 忘记密码流程 → 跳「重设密码」；新注册用户 → 跳「设置密码」（强制）；否则进主页
       if (resetPasswordMode) {

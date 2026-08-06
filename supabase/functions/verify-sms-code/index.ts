@@ -208,6 +208,9 @@ serve(async (req) => {
       });
     }
 
+    // 诊断日志：新注册用户应在登录后跳「设置密码」页；若 isNewUser 异常会导致直接进主页
+    console.log(`[verify] isNewUser=${isNewUser} existing=${!!existing} phone=${normalized}`);
+
     return new Response(
       JSON.stringify({
         access_token: signInData.session.access_token,
