@@ -67,10 +67,18 @@ async function sendAliyunSms(
   phoneE164: string,
   code: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const accessKeyId = Deno.env.get("ALIYUN_ACCESS_KEY_ID");
-  const accessKeySecret = Deno.env.get("ALIYUN_ACCESS_KEY_SECRET");
-  const signName = Deno.env.get("ALIYUN_SMS_SIGN_NAME");
-  const templateCode = Deno.env.get("ALIYUN_SMS_TEMPLATE_CODE");
+  // 阿里云短信配置（base64 编码存 secrets，避开中文编码问题）
+  const decodeB64 = (b64: string | undefined): string | undefined => {
+    if (!b64) return undefined;
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  };
+  const accessKeyId = decodeB64(Deno.env.get("ALIYUN_AK_ID_B64")!);
+  const accessKeySecret = decodeB64(Deno.env.get("ALIYUN_AK_SECRET_B64")!);
+  const signName = decodeB64(Deno.env.get("ALIYUN_SIGN_NAME_B64")!);
+  const templateCode = decodeB64(Deno.env.get("ALIYUN_TEMPLATE_B64")!);
   if (!accessKeyId || !accessKeySecret || !signName || !templateCode) {
     return { ok: false, error: "阿里云短信未配置（缺少 AccessKey/签名/模板）" };
   }
@@ -133,17 +141,18 @@ serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // 频率限制：同号码 60 秒内不重复下发
-    const since = new Date(Date.now() - 60_000).toISOString();
-    const { data: recent } = await supabase
+    // 频率限制：第一条验证码有效期内（15 分钟）不重复下发
+    // 只要该号码还存在未过期的验证码，就拦截，强制等待至过期（15 分钟后）才能重发
+    const nowIso = new Date().toISOString();
+    const { data: active } = await supabase
       .from("sms_verification_codes")
       .select("id")
       .eq("phone", normalized)
-      .gte("created_at", since)
+      .gt("expires_at", nowIso)
       .limit(1);
-    if (recent && recent.length > 0) {
+    if (active && active.length > 0) {
       return new Response(
-        JSON.stringify({ ok: false, error: "发送过于频繁，请 60 秒后再试" }),
+        JSON.stringify({ ok: false, error: "验证码已发送，请 15 分钟后再试" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }

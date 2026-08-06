@@ -106,12 +106,18 @@ serve(async (req: Request) => {
       );
     }
 
-    // 从环境变量获取阿里云 AK/SK
-    const ALIYUN_ACCESS_KEY_ID = Deno.env.get("ALIYUN_ACCESS_KEY_ID");
-    const ALIYUN_ACCESS_KEY_SECRET = Deno.env.get("ALIYUN_ACCESS_KEY_SECRET");
-
+    // 阿里云 AK/SK（base64 编码存 secrets，避开中文编码问题）
+    const decodeB64 = (b64: string | undefined): string | undefined => {
+      if (!b64) return undefined;
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    };
+    const ALIYUN_ACCESS_KEY_ID = decodeB64(Deno.env.get("ALIYUN_AK_ID_B64")!)!;
+    const ALIYUN_ACCESS_KEY_SECRET = decodeB64(Deno.env.get("ALIYUN_AK_SECRET_B64")!)!;
     if (!ALIYUN_ACCESS_KEY_ID || !ALIYUN_ACCESS_KEY_SECRET) {
-      throw new Error("阿里云 AccessKey 未配置，请在 Supabase Edge Function Secrets 中设置 ALIYUN_ACCESS_KEY_ID 和 ALIYUN_ACCESS_KEY_SECRET");
+      throw new Error("阿里云 AccessKey 未配置");
     }
 
     // 初始化 Supabase 客户端
