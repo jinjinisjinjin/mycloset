@@ -107,12 +107,13 @@ serve(async (req) => {
 
     // 查找或创建该手机号用户，并设置一个临时密码用于内部签发 session
     const tempPassword = generateTempPassword();
+    const barePhone = normalized.replace(/^\+86/, "");
     let userId: string | null = null;
     const { data: existing } = await supabase
       .schema("auth")
       .from("users")
       .select("id")
-      .eq("phone", normalized)
+      .or(`phone.eq.${normalized},phone.eq.${barePhone}`)
       .maybeSingle();
     if (existing?.id) {
       userId = existing.id;
@@ -122,10 +123,10 @@ serve(async (req) => {
       });
       if (updateErr) {
         console.error("Update user password error:", updateErr);
-        return new Response(JSON.stringify({ ok: false, error: "账号更新失败，请重试" }), {
-          status: 500,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({ ok: false, error: `账号更新失败：${updateErr.message}` }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
       }
     } else {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
@@ -134,13 +135,41 @@ serve(async (req) => {
         password: tempPassword,
       });
       if (createErr || !created?.user) {
-        console.error("Create user error:", createErr);
-        return new Response(JSON.stringify({ ok: false, error: "账号创建失败，请重试" }), {
-          status: 500,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+        // 手机号可能已存在但查询未匹配（格式差异），用 listUsers 兜底找出来
+        if (createErr && /already|exists|registered/i.test(createErr.message)) {
+          const { data: list } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
+          const found = list?.users?.find(
+            (u) => u.phone === normalized || u.phone === barePhone,
+          );
+          if (found) {
+            userId = found.id;
+            const { error: updErr } = await supabase.auth.admin.updateUserById(found.id, {
+              password: tempPassword,
+              phone_confirm: true,
+            });
+            if (updErr) {
+              console.error("Fallback update user error:", updErr);
+              return new Response(
+                JSON.stringify({ ok: false, error: `账号更新失败：${updErr.message}` }),
+                { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+              );
+            }
+          } else {
+            console.error("Create user error:", createErr);
+            return new Response(
+              JSON.stringify({ ok: false, error: `账号创建失败：${createErr.message}` }),
+              { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+            );
+          }
+        } else {
+          console.error("Create user error:", createErr);
+          return new Response(
+            JSON.stringify({ ok: false, error: `账号创建失败：${createErr?.message ?? "未知错误"}` }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
       }
-      userId = created.user.id;
+      if (!userId && created?.user) userId = created.user.id;
     }
 
     // 用临时密码在 Edge Function 内部登录，拿到合法 session 后返回给前端
