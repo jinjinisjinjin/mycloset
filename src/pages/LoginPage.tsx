@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, X, ChevronDown } from "lucide-react";
+import { ChevronLeft, X, ChevronDown, User, Plus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone, loadSavedAccounts, removeAccount, type SavedAccount } from "@/lib/supabase";
@@ -313,7 +313,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                   className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50 transition-colors group cursor-pointer"
                 >
                   <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <span className="text-[10px] font-medium text-primary">{acct.phone.slice(-2)}</span>
+                    <User size={14} className="text-primary" />
                   </div>
                   <span className="flex-1 text-left text-sm text-foreground">{maskPhone(acct.phone)}</span>
                   <button
@@ -336,7 +336,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                 }}
               >
                 <div className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0">
-                  <span className="text-[10px] text-muted-foreground">+</span>
+                  <Plus size={16} className="text-muted-foreground" />
                 </div>
                 <span className="text-sm text-muted-foreground">输入其他手机号</span>
               </div>
