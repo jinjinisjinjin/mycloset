@@ -890,15 +890,55 @@ export default function Wardrobe() {
     setBatchClassifyMode(true);
   };
 
+  /** 批量模式：跳过/完成当前张，推进到下一张或结束批量（不负责上传与入库） */
+  const advanceToNextOrFinish = () => {
+    const nextIdx = correctionQueue[0] ?? -1;
+    if (nextIdx !== -1) {
+      // 还有下一张：重置当前表单，回到范围选择重走完整链路
+      setCropQueueIndex(nextIdx);
+      setNewImage("");
+      currentBatchTransparentRef.current = undefined;
+      setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes("");
+      setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewColor(""); setNewScene([]); setNewPurchaseDate("");
+      setBatchValidationError("");
+      setBatchClassifyMode(false);
+      setUploadedPreviews(preparedPreviews.length ? [...preparedPreviews] : [...originalPreviews]);
+      setCropSelectionIndex(nextIdx);
+    } else {
+      // 全部完成 → 批量保存已收录的单品
+      const allItems = [...batchAccumulatorRef.current];
+      const currentItems = loadWardrobe();
+      const updated = [...currentItems, ...allItems];
+      setItems(updated);
+      saveWardrobe(updated);
+      allItems.forEach((it) => void syncInsert(it).catch((error: unknown) => {
+        console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
+      }));
+      allItems.forEach((it) => {
+        if (it.imageUrl && !it.imageUrl.startsWith("local://")) {
+          void cacheUploadPreview(it.id, it.imageUrl).catch((error: unknown) => {
+            console.warn(`[Wardrobe] 单品 ${it.id} 图片缓存失败`, error);
+          });
+        }
+      });
+      toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
+      batchAccumulatorRef.current = [];
+      setBatchClassifyMode(false);
+      setProcessingResults([]);
+      resetForm();
+    }
+  };
+
   /** 批量模式：分类确认 → 下一张或批量保存 */
   const handleBatchClassifyNext = async () => {
     if (isUploading) return;
+    // 当前图已被取消（newImage 为空，例如点了卡片右上角 X）→ 直接跳过这张进入下一张/结束
+    if (!newImage) { advanceToNextOrFinish(); return; }
     if (!newCategory) {
       setBatchValidationError("请先选择衣物分类，再确认上传");
       return;
     }
     setBatchValidationError("");
-    if (!newImage) { toast({ title: "请先上传图片" }); return; }
     setIsUploading(true);
     try {
     const itemId = generateItemId();
@@ -929,45 +969,7 @@ export default function Wardrobe() {
       tempRange: [10, 28], addedAt: new Date().toISOString(),
     };
     batchAccumulatorRef.current.push(item);
-
-    const nextIdx = correctionQueue[0] ?? -1;
-
-    if (nextIdx !== -1) {
-      // 当前衣物完成后，下一件从范围选择开始走完整链路。
-      setCropQueueIndex(nextIdx);
-      setNewImage("");
-      currentBatchTransparentRef.current = undefined;
-      setNewCategory(""); setNewTags([]); setNewPrice(""); setNewNotes("");
-      setNewSize([]); setNewMaterial([]); setNewSeason(""); setNewColor(""); setNewScene([]); setNewPurchaseDate("");
-      setBatchValidationError("");
-      setBatchClassifyMode(false);
-      setUploadedPreviews(preparedPreviews.length ? [...preparedPreviews] : [...originalPreviews]);
-      setCropSelectionIndex(nextIdx);
-      setIsUploading(false);
-    } else {
-      // 全部完成 → 批量保存
-      const allItems = [...batchAccumulatorRef.current];
-      const currentItems = loadWardrobe();
-      const updated = [...currentItems, ...allItems];
-      setItems(updated);
-      saveWardrobe(updated);
-      allItems.forEach((it) => void syncInsert(it).catch((error: unknown) => {
-        console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
-      }));
-      allItems.forEach((it) => {
-        if (it.imageUrl && !it.imageUrl.startsWith("local://")) {
-          void cacheUploadPreview(it.id, it.imageUrl).catch((error: unknown) => {
-            console.warn(`[Wardrobe] 单品 ${it.id} 图片缓存失败`, error);
-          });
-        }
-      });
-      toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
-      batchAccumulatorRef.current = [];
-      setBatchClassifyMode(false);
-      setProcessingResults([]);
-      setIsUploading(false);
-      resetForm();
-    }
+    advanceToNextOrFinish();
     } catch (error: unknown) {
       console.error("[BatchClassify] 错误:", error);
       toast({ title: "上传失败，请点击重试", description: getErrorMessage(error, "请稍后重试"), variant: "destructive" });
@@ -1497,7 +1499,7 @@ export default function Wardrobe() {
             <div className="relative mb-2 rounded-lg overflow-hidden border-2 border-primary/30 bg-white" style={{ maxHeight: "30vh" }}>
               <img src={newImage} alt="处理结果" className="w-full object-contain bg-white p-1" style={{ maxHeight: "24vh" }} />
               <div className="absolute top-1 left-1 rounded-full bg-primary/80 px-1.5 py-0.5 text-[10px] text-primary-foreground font-medium">✅ 已处理</div>
-              <button onClick={() => { setNewImage("") }} className="absolute top-1 right-1 rounded-full bg-destructive/80 p-0.5">
+              <button onClick={() => advanceToNextOrFinish()} className="absolute top-1 right-1 rounded-full bg-destructive/80 p-0.5" title="放弃这张，进入下一张">
                 <X size={12} className="text-destructive-foreground" />
               </button>
             </div>
