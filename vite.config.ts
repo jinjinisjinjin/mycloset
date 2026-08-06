@@ -4,6 +4,8 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 
 export default defineConfig(({ mode }) => ({
+  // 原生 WebView 用相对路径加载资源，Capacitor / 纯 web 都兼容
+  base: "./",
   server: {
     host: "0.0.0.0",
     port: 8080,

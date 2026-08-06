@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone, loadSavedAccounts, removeAccount, type SavedAccount } from "@/lib/supabase";
 import { toast } from "@/hooks/use-toast";
+import WechatIcon from "@/components/WechatIcon";
 
 // 邮箱登录暂不对用户开放；保留实现，后续配置正式 SMTP 后可快速恢复。
 const EMAIL_LOGIN_ENABLED = false;
@@ -376,7 +377,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
             : "bg-neutral-200 text-muted-foreground"
         }`}
       >
-        {wechatLoading ? "跳转中..." : "微信登录"}
+        {wechatLoading ? "跳转中..." : (<><span className={agreed && !wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
       </button>
 
       {/* Agreement */}
