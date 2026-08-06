@@ -12,11 +12,17 @@ interface RangeCropModalProps {
 export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, embedded = false }: RangeCropModalProps) {
   const [crop, setCrop] = useState({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 });
   const imageWrapRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<null | { mode: "move" | "resize"; x: number; y: number; crop: typeof crop }>(null);
+  const dragRef = useRef<null | { mode: "move" | "nw" | "ne" | "sw" | "se"; x: number; y: number; crop: typeof crop }>(null);
 
   const pointerPosition = (event: React.PointerEvent) => {
     const rect = imageWrapRef.current!.getBoundingClientRect();
     return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+  };
+
+  const startDrag = (event: React.PointerEvent, mode: "move" | "nw" | "ne" | "sw" | "se") => {
+    event.stopPropagation();
+    const pos = pointerPosition(event);
+    dragRef.current = { mode, ...pos, crop };
   };
 
   const moveCrop = (event: React.PointerEvent) => {
@@ -27,9 +33,33 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, em
     const dy = pos.y - drag.y;
     if (drag.mode === "move") {
       setCrop({ ...drag.crop, x: Math.max(0, Math.min(1 - drag.crop.w, drag.crop.x + dx)), y: Math.max(0, Math.min(1 - drag.crop.h, drag.crop.y + dy)) });
-    } else {
-      setCrop({ ...drag.crop, w: Math.max(0.15, Math.min(1 - drag.crop.x, drag.crop.w + dx)), h: Math.max(0.15, Math.min(1 - drag.crop.y, drag.crop.h + dy)) });
+      return;
     }
+
+    const minSize = 0.15;
+    let { x, y, w, h } = drag.crop;
+
+    if (drag.mode === "se") {
+      w = Math.max(minSize, Math.min(1 - x, w + dx));
+      h = Math.max(minSize, Math.min(1 - y, h + dy));
+    } else if (drag.mode === "sw") {
+      const maxX = x + w - minSize;
+      x = Math.max(0, Math.min(maxX, x + dx));
+      w = drag.crop.x + drag.crop.w - x;
+    } else if (drag.mode === "ne") {
+      const maxY = y + h - minSize;
+      y = Math.max(0, Math.min(maxY, y + dy));
+      h = drag.crop.y + drag.crop.h - y;
+    } else if (drag.mode === "nw") {
+      const maxX = x + w - minSize;
+      x = Math.max(0, Math.min(maxX, x + dx));
+      w = drag.crop.x + drag.crop.w - x;
+      const maxY = y + h - minSize;
+      y = Math.max(0, Math.min(maxY, y + dy));
+      h = drag.crop.y + drag.crop.h - y;
+    }
+
+    setCrop({ x, y, w, h });
   };
 
   return (
@@ -49,9 +79,13 @@ export default function RangeCropModal({ imageUrl, onApply, onCancel, onBack, em
             <div
               className="absolute cursor-move border-2 border-blue-500 bg-blue-500/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]"
               style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
-              onPointerDown={(event) => { event.stopPropagation(); const pos = pointerPosition(event); dragRef.current = { mode: "move", ...pos, crop }; }}
+              onPointerDown={(event) => startDrag(event, "move")}
             >
-              <div className="absolute -bottom-3 -right-3 h-7 w-7 cursor-se-resize rounded-sm border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => { event.stopPropagation(); const pos = pointerPosition(event); dragRef.current = { mode: "resize", ...pos, crop }; }} />
+              {/* 四角调整手柄：16px 圆点，白边蓝底 */}
+              <div className="absolute -top-2 -left-2 h-4 w-4 cursor-nw-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "nw")} />
+              <div className="absolute -top-2 -right-2 h-4 w-4 cursor-ne-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "ne")} />
+              <div className="absolute -bottom-2 -left-2 h-4 w-4 cursor-sw-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "sw")} />
+              <div className="absolute -bottom-2 -right-2 h-4 w-4 cursor-se-resize rounded-full border-2 border-white bg-blue-500 shadow" onPointerDown={(event) => startDrag(event, "se")} />
             </div>
           </div>
         </div>
