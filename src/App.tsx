@@ -23,6 +23,7 @@ const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
 const StylePrefPage = lazy(() => import("@/pages/StylePrefPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
 const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
+const SetPasswordPage = lazy(() => import("@/pages/SetPasswordPage"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
 const TermsPage = lazy(() => import("@/pages/TermsPage"));
 const AutoTagTestPage = lazy(() => import("@/pages/AutoTagTestPage"));
@@ -66,6 +67,7 @@ const AppContent = () => {
           <Route path="/profile/style" element={<StylePrefPage />} />
           <Route path="/profile/about" element={<AboutPage />} />
           <Route path="/settings" element={<AccountSettingsPage />} />
+          <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/dev/auto-tag" element={<AutoTagTestPage />} />

@@ -1,0 +1,79 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+// 密码强度：至少 8 位，且同时包含字母和数字
+function validatePassword(pw: string): string | null {
+  if (!pw || typeof pw !== "string") return "请输入密码";
+  if (pw.length < 8) return "密码至少 8 位";
+  if (!/[a-zA-Z]/.test(pw) || !/\d/.test(pw)) return "密码需同时包含字母和数字";
+  return null;
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { headers: corsHeaders });
+  }
+  try {
+    // 该函数启用 JWT 校验：必须是已登录用户。客户端调用时会自动附带会话令牌。
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.replace(/^Bearer\s+/i, "");
+    if (!token) {
+      return new Response(JSON.stringify({ ok: false, error: "未登录，请先登录" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    // 用传入的 JWT 向 Auth 服务换取用户身份，确认调用者合法
+    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+    if (userErr || !userData.user) {
+      return new Response(JSON.stringify({ ok: false, error: "登录态无效，请重新登录" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { password } = await req.json();
+    const pwErr = validatePassword(password);
+    if (pwErr) {
+      return new Response(JSON.stringify({ ok: false, error: pwErr }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { error: updateErr } = await supabase.auth.admin.updateUserById(userData.user.id, {
+      password,
+    });
+    if (updateErr) {
+      console.error("set-password update error:", updateErr);
+      return new Response(
+        JSON.stringify({ ok: false, error: `密码设置失败：${updateErr.message}` }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    console.error("set-password error:", e);
+    return new Response(
+      JSON.stringify({ ok: false, error: e instanceof Error ? e.message : "未知错误" }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+});

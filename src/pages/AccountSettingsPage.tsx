@@ -48,6 +48,15 @@ export default function AccountSettingsPage() {
         <p className="text-sm font-medium text-foreground">{maskPhone(phone || "") || "未绑定"}</p>
       </div>
 
+      {/* Set password */}
+      <button
+        onClick={() => navigate("/set-password", { state: { mode: "manage" } })}
+        className="w-full bg-white rounded-xl px-4 py-3 shadow-sm mb-3 flex items-center justify-between text-left"
+      >
+        <span className="text-sm font-medium text-foreground">设置 / 修改密码</span>
+        <ChevronRight size={16} className="text-muted-foreground" />
+      </button>
+
       {/* Cloud sync toggle */}
       <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3 flex items-center justify-between">
         <div>

@@ -17,7 +17,7 @@ interface LoginPageProps {
 export default function LoginPage({ agreementAccepted = false, onBack }: LoginPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, verify, sendEmailCode, verifyEmailCode, loading, loginWithWechat } = useAuth();
+  const { login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loading, loginWithWechat } = useAuth();
 
   const [authMode, setAuthMode] = useState<"phone" | "email">("phone");
   const [phone, setPhone] = useState("");
@@ -25,6 +25,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [codeMode, setCodeMode] = useState<"sms" | "password">("sms"); // 手机号模式下的子标签：验证码 / 密码
+  const [pwd, setPwd] = useState(""); // 密码登录输入框
+  const [resetPasswordMode, setResetPasswordMode] = useState(false); // 是否处于「忘记密码」流程（验证后跳设密码页）
   const [sendingCode, setSendingCode] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [agreed, setAgreed] = useState(() => agreementAccepted || Boolean((location.state as { agreementAccepted?: boolean } | null)?.agreementAccepted));
@@ -156,10 +159,47 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setVerifying(false);
     if (result.ok) {
       toast({ title: "登录成功" });
-      navigate("/profile", { replace: true });
+      // 忘记密码流程 → 跳「重设密码」；新注册用户 → 跳「设置密码」（强制）；否则进主页
+      if (resetPasswordMode) {
+        navigate("/set-password", { state: { mode: "reset" }, replace: true });
+      } else if (result.isNewUser) {
+        navigate("/set-password", { state: { mode: "register" }, replace: true });
+      } else {
+        navigate("/profile", { replace: true });
+      }
     } else {
       setError(result.error || "验证码错误，请重新输入");
     }
+  };
+
+  const handlePasswordLogin = async () => {
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
+    if (!identityValid || !pwd) return;
+    setError("");
+    setVerifying(true);
+    const result = await loginWithPassword(phone.startsWith("+") ? phone : `+86${phone}`, pwd);
+    setVerifying(false);
+    if (result.ok) {
+      toast({ title: "登录成功" });
+      navigate("/profile", { replace: true });
+    } else {
+      setError(result.error || "手机号或密码错误");
+    }
+  };
+
+  const handleForgotPassword = () => {
+    // 进入「忘记密码」流程：切回验证码登录，验证成功后跳「重设密码」页
+    setResetPasswordMode(true);
+    setCodeMode("sms");
+    setCodeSent(false);
+    setCode("");
+    setPwd("");
+    setCountdown(0);
+    setError("");
+    setHint("");
   };
 
   const handleWechatLogin = async () => {
@@ -217,8 +257,28 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
       )}
 
+      {/* Phone sub-tabs: 验证码登录 / 密码登录（仅在未发码时显示） */}
+      {authMode === "phone" && !codeSent && (
+        <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
+          <button
+            type="button"
+            onClick={() => { setCodeMode("sms"); setPwd(""); }}
+            className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
+          >
+            验证码登录
+          </button>
+          <button
+            type="button"
+            onClick={() => { setCodeMode("password"); setCode(""); }}
+            className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
+          >
+            密码登录
+          </button>
+        </div>
+      )}
+
       {/* Saved accounts — dropdown from phone input */}
-      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && (
+      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" && (
         <div className="mb-3 relative" ref={dropdownRef}>
           {/* Phone input with dropdown toggle */}
           <div
@@ -284,8 +344,8 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
       )}
 
-      {/* Phone input (no saved accounts or already sending code) */}
-      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent) && (
+      {/* Phone input (no saved accounts / other phone / already sending code / password mode) */}
+      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent || codeMode === "password") && (
         <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
           <div className="flex items-center px-4">
             <span className="text-sm text-muted-foreground w-12">+86</span>
@@ -324,6 +384,17 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               </button>
             )}
           </div>
+          {codeMode === "password" && !codeSent && (
+            <div className="flex items-center px-4 border-t border-neutral-100">
+              <input
+                type="password"
+                value={pwd}
+                onChange={(e) => setPwd(e.target.value)}
+                placeholder="请输入密码"
+                className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent"
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -341,54 +412,72 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
       )}
 
-      {authMode === "phone" && !codeSent && (
+      {authMode === "phone" && !codeSent && codeMode === "sms" && (
         <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
           <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
           记住此账号（仅保存在本机）
         </label>
       )}
 
-      {/* Send code */}
-      {!codeSent ? (
-        <button
-          onClick={handleSendCode}
-          disabled={!identityValid || !agreed || sendingCode || countdown > 0}
-          className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-            identityValid && agreed && !sendingCode && countdown === 0
-              ? "bg-primary text-white hover:bg-primary/90"
-              : "bg-neutral-200 text-muted-foreground"
-          }`}
-        >
-          {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
-        </button>
-      ) : (
-        <>
-          {/* Code input */}
-          <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
-            <input
-              type="tel"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder={authMode === "phone" ? "请输入短信验证码" : "请输入6位邮箱验证码"}
-              className="w-full px-4 py-3.5 text-sm text-foreground outline-none bg-transparent"
-              autoFocus
-            />
-          </div>
-
+      {/* 验证码登录 / 密码登录 两种流程 */}
+      {codeMode === "sms" ? (
+        !codeSent ? (
           <button
-            onClick={handleVerify}
-            disabled={!canSubmit || verifying}
+            onClick={handleSendCode}
+            disabled={!identityValid || !agreed || sendingCode || countdown > 0}
             className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-              canSubmit && !verifying
+              identityValid && agreed && !sendingCode && countdown === 0
                 ? "bg-primary text-white hover:bg-primary/90"
                 : "bg-neutral-200 text-muted-foreground"
             }`}
           >
-            {verifying ? "验证中..." : "登录/注册"}
+            {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
           </button>
+        ) : (
+          <>
+            <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
+              <input
+                type="tel"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="请输入短信验证码"
+                className="w-full px-4 py-3.5 text-sm text-foreground outline-none bg-transparent"
+                autoFocus
+              />
+            </div>
 
-          <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
-            更换手机号
+            <button
+              onClick={handleVerify}
+              disabled={!canSubmit || verifying}
+              className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
+                canSubmit && !verifying
+                  ? "bg-primary text-white hover:bg-primary/90"
+                  : "bg-neutral-200 text-muted-foreground"
+              }`}
+            >
+              {verifying ? "验证中..." : "登录/注册"}
+            </button>
+
+            <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
+              更换手机号
+            </button>
+          </>
+        )
+      ) : (
+        <>
+          <button
+            onClick={handlePasswordLogin}
+            disabled={!identityValid || !agreed || !pwd || verifying}
+            className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
+              identityValid && agreed && pwd && !verifying
+                ? "bg-primary text-white hover:bg-primary/90"
+                : "bg-neutral-200 text-muted-foreground"
+            }`}
+          >
+            {verifying ? "登录中..." : "登录"}
+          </button>
+          <button type="button" onClick={handleForgotPassword} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
+            忘记密码？
           </button>
         </>
       )}

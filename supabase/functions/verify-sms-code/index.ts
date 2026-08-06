@@ -134,6 +134,8 @@ serve(async (req) => {
 
     let userId: string | null = null;
     const existing = target ? await findUserByPhone(target) : null;
+    // 用于前端判断：新注册用户需在登录后强制设置密码；已注册用户直接进主页
+    let isNewUser = !existing;
     if (existing) {
       // 已注册：更新临时密码并规范化手机号格式，随后走登录
       const { error: updateErr } = await supabase.auth.admin.updateUserById(existing.id, {
@@ -173,6 +175,7 @@ serve(async (req) => {
               );
             }
             userId = justCreated.id;
+            isNewUser = false; // 并发刚创建的账号，实为已注册用户
           } else {
             console.error("Create user error:", createErr);
             return new Response(
@@ -209,6 +212,7 @@ serve(async (req) => {
       JSON.stringify({
         access_token: signInData.session.access_token,
         refresh_token: signInData.session.refresh_token,
+        isNewUser,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

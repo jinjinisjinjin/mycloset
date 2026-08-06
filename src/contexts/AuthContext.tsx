@@ -18,6 +18,7 @@ interface AuthResult {
   ok: boolean;
   error?: string;
   alreadySent?: boolean; // 服务端已有有效验证码（软成功）：前端应显示输入框而非报错
+  isNewUser?: boolean; // 短信验证后该手机号是否为新注册用户（决定注册后是否强制设密码）
 }
 
 interface SendSmsCodeResponse {
@@ -31,6 +32,7 @@ interface VerifySmsCodeResponse {
   error?: string;
   access_token?: string;
   refresh_token?: string;
+  isNewUser?: boolean;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -127,6 +129,8 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (phone: string) => Promise<AuthResult>;
   verify: (phone: string, code: string, rememberAccount?: boolean) => Promise<AuthResult>;
+  loginWithPassword: (phone: string, password: string) => Promise<AuthResult>;
+  setPassword: (newPassword: string) => Promise<AuthResult>;
   sendEmailCode: (email: string) => Promise<AuthResult>;
   verifyEmailCode: (email: string, code: string) => Promise<AuthResult>;
   loginWithWechat: () => Promise<AuthResult>;
@@ -229,9 +233,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (rememberAccount) saveAccount(full);
       else removeAccount(full);
       await refresh();
-      return { ok: true };
+      return { ok: true, isNewUser: data.isNewUser === true };
     } catch (error: unknown) {
       return { ok: false, error: await getFunctionErrorMessage(error, "验证码验证失败") };
+    }
+  };
+
+  // 手机号 + 密码登录（标准 Supabase Auth，需项目已启用 Phone Auth）
+  const loginWithPassword = async (phone: string, password: string): Promise<AuthResult> => {
+    try {
+      const full = phone.startsWith("+") ? phone : `+86${phone}`;
+      const { data, error } = await sb.auth.signInWithPassword({ phone: full, password });
+      if (error) return { ok: false, error: getAuthErrorMessage(error, "手机号或密码错误") };
+      // onAuthStateChange 会自动 applySession，无需手动 setSession
+      void data;
+      return { ok: true };
+    } catch (error: unknown) {
+      return { ok: false, error: getAuthErrorMessage(error, "手机号或密码错误") };
+    }
+  };
+
+  // 设置/修改密码（已登录用户调用 set-password 函数，服务端用 admin 更新）
+  const setPassword = async (newPassword: string): Promise<AuthResult> => {
+    try {
+      const { data, error } = await sb.functions.invoke<{ ok: boolean; error?: string }>("set-password", {
+        body: { password: newPassword },
+      });
+      if (error) return { ok: false, error: await getFunctionErrorMessage(error, "密码设置失败") };
+      if (!data?.ok) return { ok: false, error: data?.error || "密码设置失败" };
+      return { ok: true };
+    } catch (error: unknown) {
+      return { ok: false, error: await getFunctionErrorMessage(error, "密码设置失败") };
     }
   };
 
@@ -302,7 +334,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ ...state, login, verify, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh }}>
       {children}
     </AuthCtx.Provider>
   );
