@@ -91,6 +91,10 @@ export default {
           from: { opacity: "1", transform: "translateY(0)" },
           to: { opacity: "0", transform: "translateY(4px)" },
         },
+        "shimmer": {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(100%)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -99,6 +103,7 @@ export default {
         "slide-in-left": "slide-in-left 0.3s ease-out",
         "dropdown-in": "dropdown-in 0.15s ease-out",
         "dropdown-out": "dropdown-out 0.1s ease-out",
+        "shimmer": "shimmer 1.8s ease-in-out infinite",
       },
     },
   },

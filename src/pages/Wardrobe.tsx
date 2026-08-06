@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { bboxTrim, normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
-import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, Lightbulb, BadgeAlert } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, Lightbulb, BadgeAlert, Sparkles, CheckCircle2 } from "lucide-react";
 import { loadWardrobe, saveWardrobe, ClothingItem, CATEGORY_TAGS, getAllCategories, loadCustomCategories, saveCustomCategories, DEFAULT_WARDROBE_CATEGORIES, generateItemId, getAllMaterials, loadCustomMaterials, saveCustomMaterials, getAllScenes, loadCustomScenes, saveCustomScenes, getDeletedDefaultCategories, ALL_COLORS, COLOR_TAGS, loadProfile } from "@/lib/store";
 import { syncInsert, syncDelete, syncUpdate, syncLoad } from "@/lib/sync";
 import { removeCachedImagesByPrefix, cacheUploadPreview } from "@/lib/imageCache";
@@ -1303,16 +1303,32 @@ export default function Wardrobe() {
           )}
           {/* AI 自动识别状态提示 */}
           {batchClassifyMode && (
-            <div className="flex items-center gap-1.5 mb-2 text-[10px]">
-              {autoTagging ? (
-                <>
-                  <Loader2 size={12} className="animate-spin text-primary" />
-                  <span className="text-primary">AI 正在识别衣物标签…</span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">AI 已自动识别标签，可修改后保存</span>
-              )}
-            </div>
+            autoTagging ? (
+              <div className="relative mb-3 overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-fuchsia-500 px-4 py-3 text-white shadow-sm animate-fade-in">
+                <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+                <div className="relative flex items-center gap-2.5">
+                  <div className="shrink-0 rounded-full bg-white/25 p-1.5 backdrop-blur-sm">
+                    <Sparkles size={16} className="animate-pulse" />
+                  </div>
+                  <div className="min-w-0 leading-tight">
+                    <p className="text-[13px] font-semibold tracking-wide">AI 正在识别衣物标签…</p>
+                    <p className="text-[10px] text-white/80">智能分析品类 · 风格 · 场景，请稍候</p>
+                  </div>
+                  <Loader2 size={18} className="ml-auto shrink-0 animate-spin opacity-90" />
+                </div>
+              </div>
+            ) : (
+              <div className="mb-3 flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50 px-4 py-2.5 animate-fade-in">
+                <div className="shrink-0 rounded-full bg-emerald-500/15 p-1.5 text-emerald-600">
+                  <Sparkles size={16} />
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <p className="text-[13px] font-semibold text-emerald-700">AI 已自动识别标签</p>
+                  <p className="text-[10px] text-emerald-600/80">已为你填好，可直接保存或微调</p>
+                </div>
+                <CheckCircle2 size={18} className="ml-auto shrink-0 text-emerald-500" />
+              </div>
+            )
           )}
           {/* ── Row 1: 左列双按钮 | 中间购入时间胶囊 | 右列价格 ── */}
           <div className="flex gap-2 mb-2 items-stretch">
@@ -1354,17 +1370,41 @@ export default function Wardrobe() {
           {/* Hidden file input */}
           {!batchClassifyMode && (<input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleMultiImageUpload} />)}
 
-          {/* Image previews strip */}
+          {/* Image previews — 横向滚动胶片条 */}
           {uploadedPreviews.length > 0 && (
-            <div className="flex gap-1 flex-wrap mb-2">
-              {uploadedPreviews.map((src, idx) => (
-                <div key={idx} className="relative w-20 h-20 rounded-lg overflow-hidden border border-border">
-                  <CachedImage src={src} alt={`上传 ${idx + 1}`} className="w-full h-full object-cover" />
-                  <button onClick={() => removePreview(idx)} className="absolute top-0 right-0 rounded-full bg-destructive/80 p-0.5" title="删除">
-                    <X size={8} className="text-destructive-foreground" />
-                  </button>
-                </div>
-              ))}
+            <div className="mb-2">
+              <div className="flex items-center justify-between mb-1.5 px-0.5">
+                <span className="text-[11px] text-muted-foreground font-medium">已选 {uploadedPreviews.length} 张</span>
+                <span className="text-[10px] text-muted-foreground/70">左右滑动查看 · 点右上角删除</span>
+              </div>
+              <div className="-mx-0.5 flex gap-2 overflow-x-auto pb-2 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {uploadedPreviews.map((src, idx) => {
+                  const isProcessingThis = isProcessing && idx === processingIndex;
+                  return (
+                    <div
+                      key={idx}
+                      className={`relative shrink-0 w-24 h-32 rounded-xl overflow-hidden bg-black/5 snap-start transition-colors ${
+                        isProcessingThis ? "border-2 border-primary ring-2 ring-primary/30" : "border border-border"
+                      }`}
+                    >
+                      <CachedImage src={src} alt={`上传 ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        onClick={() => removePreview(idx)}
+                        className="absolute top-1 right-1 rounded-full bg-black/45 p-1 backdrop-blur-sm active:bg-black/65"
+                        title="删除"
+                        aria-label="删除该图片"
+                      >
+                        <X size={12} className="text-white" />
+                      </button>
+                      {isProcessingThis && (
+                        <div className="absolute bottom-0 inset-x-0 bg-primary/85 py-0.5 text-center text-[10px] text-primary-foreground font-medium flex items-center justify-center gap-1">
+                          <Loader2 size={10} className="animate-spin" /> 处理中
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
