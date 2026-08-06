@@ -1,118 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronDown, Phone, Plus, X } from "lucide-react";
+import { Phone } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { loadSavedAccounts, maskPhone, removeAccount, type SavedAccount } from "@/lib/supabase";
 import WechatIcon from "@/components/WechatIcon";
-
-const DEV_PREVIEW_PHONE = "18888888888";
-const DEV_PREVIEW_CODE = "123456";
 
 export default function WelcomePage() {
   const navigate = useNavigate();
-  const { login, verify, loginWithWechat } = useAuth();
+  const { loginWithWechat } = useAuth();
   const [wechatLoading, setWechatLoading] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
-  const [phoneExpanded, setPhoneExpanded] = useState(false);
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
-  const [phone, setPhone] = useState("");
-  const [useNewPhone, setUseNewPhone] = useState(false);
-  const [codeSent, setCodeSent] = useState(false);
-  const [code, setCode] = useState("");
-  const [sendingCode, setSendingCode] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [countdown, setCountdown] = useState(0);
 
-  useEffect(() => {
-    const accounts = loadSavedAccounts();
-    setSavedAccounts(accounts);
-    if (accounts[0]) setPhone(accounts[0].phone.replace(/^\+86/, ""));
-    else setUseNewPhone(true);
-  }, []);
-
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const timer = window.setInterval(() => setCountdown((value) => value - 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [countdown]);
-
-  const handleAccountLogin = () => {
-    setError("");
-    setPhoneExpanded((value) => !value);
-  };
-
-  const selectAccount = (savedPhone: string) => {
-    setPhone(savedPhone.replace(/^\+86/, ""));
-    setUseNewPhone(false);
-    setCodeSent(false);
-    setCode("");
-    setError("");
-  };
-
-  const deleteAccount = (savedPhone: string) => {
-    removeAccount(savedPhone);
-    const remaining = loadSavedAccounts();
-    setSavedAccounts(remaining);
-    if (phone === savedPhone.replace(/^\+86/, "")) {
-      if (remaining[0]) selectAccount(remaining[0].phone);
-      else {
-        setPhone("");
-        setUseNewPhone(true);
-      }
-    }
-  };
-
-  const handleSendCode = async () => {
-    if (!agreed) {
-      setError("请先同意用户协议和隐私政策");
-      return;
-    }
-    if (!/^1[3-9]\d{9}$/.test(phone)) {
-      setError("请输入正确的手机号");
-      return;
-    }
-    if (import.meta.env.DEV && phone === DEV_PREVIEW_PHONE) {
-      setError("");
-      setCodeSent(true);
-      setCountdown(60);
-      return;
-    }
-    setError("");
-    setSendingCode(true);
-    const result = await login(`+86${phone}`);
-    setSendingCode(false);
-    if (!result.ok) {
-      setError(result.error || "验证码发送失败，请重试");
-      return;
-    }
-    setCodeSent(true);
-    setCountdown(60);
-  };
-
-  const handleVerify = async () => {
-    if (!/^\d{6}$/.test(code)) {
-      setError("请输入 6 位验证码");
-      return;
-    }
-    if (import.meta.env.DEV && phone === DEV_PREVIEW_PHONE) {
-      if (code !== DEV_PREVIEW_CODE) {
-        setError("本地预览验证码为 123456");
-        return;
-      }
-      setError("");
-      navigate("/profile");
-      return;
-    }
-    setError("");
-    setVerifying(true);
-    const result = await verify(`+86${phone}`, code, true);
-    setVerifying(false);
-    if (!result.ok) {
-      setError(result.error || "验证码错误，请重试");
-      return;
-    }
-    navigate("/profile");
+  const handlePhoneLogin = () => {
+    // 手机号登录统一走 LoginPage（含验证码/密码子标签、忘记密码、强制设密码闭环）
+    navigate("/login");
   };
 
   const handleWechatLogin = async () => {
@@ -139,8 +40,9 @@ export default function WelcomePage() {
       <p className="-mt-1 text-[13px] tracking-[0.04em] text-[#8C8982]">根据天气推荐穿搭</p>
 
       <div className="w-full max-w-sm space-y-2.5 pt-16">
+        {/* 手机号登录：跳转到统一登录页 */}
         <button
-          onClick={handleAccountLogin}
+          onClick={handlePhoneLogin}
           className="relative flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#454541] text-sm font-medium tracking-[0.04em] text-white shadow-[0_8px_22px_rgba(48,47,43,0.14)] transition-colors hover:bg-[#3D3D39]"
         >
           <div className="absolute -top-[65px] left-[35px] w-[75px] h-[70px] overflow-hidden z-10 pointer-events-none select-none">
@@ -148,87 +50,9 @@ export default function WelcomePage() {
           </div>
           <Phone size={18} />
           手机号登录
-          <ChevronDown size={15} className={`absolute right-4 text-white/75 transition-transform ${phoneExpanded ? "rotate-180" : ""}`} />
         </button>
 
-        {phoneExpanded && (
-          <div className="overflow-hidden rounded-[15px] border border-[#E7E3DA] bg-[#FFFEFB] shadow-[0_5px_18px_rgba(57,54,48,0.05)]">
-            {savedAccounts.length > 0 && (
-              <div className="border-b border-[#ECE8DF] px-4 py-2.5">
-                <p className="mb-1.5 text-[10px] tracking-[0.08em] text-[#9B978F]">最近登录</p>
-                <div className="space-y-1">
-                  {savedAccounts.map((account) => {
-                    const nationalPhone = account.phone.replace(/^\+86/, "");
-                    const selected = !useNewPhone && phone === nationalPhone;
-                    return (
-                      <div key={account.phone} className={`flex items-center rounded-lg px-2 py-1.5 ${selected ? "bg-[#F2F0EA]" : ""}`}>
-                        <button type="button" onClick={() => selectAccount(account.phone)} className="btn-icon flex min-w-0 flex-1 items-center gap-2 text-left">
-                          <span className={`flex h-5 w-5 items-center justify-center rounded-full border ${selected ? "border-[#565650] bg-[#565650] text-white" : "border-[#D8D4CA]"}`}>
-                            {selected && <Check size={12} />}
-                          </span>
-                          <span className="text-sm text-foreground">{maskPhone(account.phone)}</span>
-                        </button>
-                        <button type="button" onClick={() => deleteAccount(account.phone)} className="btn-icon flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-red-50 hover:text-red-400" aria-label={`删除账号 ${maskPhone(account.phone)}`}>
-                          <X size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2.5 px-4 py-3">
-              <button
-                type="button"
-                onClick={() => { setUseNewPhone(true); setPhone(""); setCodeSent(false); setCode(""); setError(""); }}
-                className={`btn-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors ${useNewPhone ? "border-[#77756F] bg-[#F2F0EA] text-[#4D4C48]" : "border-[#D9D5CC] text-[#8F8B83]"}`}
-                aria-label="添加新账号"
-              >
-                <Plus size={14} />
-              </button>
-              <span className="text-sm text-[#858179]">+86</span>
-              <input
-                type="tel"
-                inputMode="numeric"
-                value={useNewPhone ? phone : maskPhone(phone)}
-                readOnly={!useNewPhone || codeSent}
-                onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 11))}
-                onFocus={() => { if (!useNewPhone) { setUseNewPhone(true); setPhone(""); } }}
-                placeholder="添加新的手机号"
-                aria-label="手机号"
-                className="min-w-0 flex-1 bg-transparent py-1 text-sm text-[#343330] outline-none placeholder:text-[#AAA69E]"
-              />
-              <button
-                type="button"
-                onClick={handleSendCode}
-                disabled={sendingCode || countdown > 0 || !/^1[3-9]\d{9}$/.test(phone)}
-                className="btn-icon shrink-0 text-[11px] font-medium tracking-[0.03em] text-[#4C4B47] disabled:text-[#B7B3AB]"
-              >
-                {sendingCode ? "发送中…" : countdown > 0 ? `${countdown}s` : codeSent ? "重新获取" : "获取验证码"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {phoneExpanded && codeSent && (
-          <div className="flex h-12 items-center rounded-[15px] border border-[#DDD8CD] bg-[#FFFEFB] px-4 shadow-[0_5px_18px_rgba(57,54,48,0.05)]">
-            <input
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="请输入 6 位验证码"
-              aria-label="验证码"
-              className="min-w-0 flex-1 bg-transparent text-sm text-[#343330] outline-none placeholder:text-[#AAA69E]"
-              autoFocus
-            />
-            <button type="button" onClick={handleVerify} disabled={verifying || code.length !== 6} className="btn-icon text-[11px] font-medium text-[#4C4B47] disabled:text-[#B7B3AB]">
-              {verifying ? "验证中…" : "登录 / 注册"}
-            </button>
-          </div>
-        )}
-
+        {/* 微信登录 */}
         <button
           onClick={handleWechatLogin}
           disabled={!agreed || wechatLoading}
@@ -241,6 +65,7 @@ export default function WelcomePage() {
           {wechatLoading ? "跳转中..." : (<><span className={agreed ? "text-[#07A954]" : "text-[#AAA69E]"}><WechatIcon /></span>微信登录</>)}
         </button>
 
+        {/* 先随便看看 */}
         <button
           onClick={() => navigate("/profile")}
           className="flex h-10 w-full items-center justify-center text-[13px] font-medium tracking-[0.04em] text-[#6D6A64] transition-colors hover:text-[#343330]"

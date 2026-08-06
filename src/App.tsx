@@ -12,6 +12,7 @@ import BottomNav from "@/components/BottomNav";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import ScrollRestoration from "@/components/ScrollRestoration";
 import WelcomePage from "@/pages/WelcomePage";
+import LoginPage from "@/pages/LoginPage";
 
 // 其余页面懒加载，拆分主包（首屏 WelcomePage 保持静态引入，避免首屏闪烁）
 const Wardrobe = lazy(() => import("@/pages/Wardrobe"));
@@ -57,7 +58,7 @@ const AppContent = () => {
       <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={<WelcomePage />} />
-          <Route path="/login" element={<WelcomePage />} />
+          <Route path="/login" element={<LoginPage />} />
           <Route path="/wardrobe" element={<Wardrobe />} />
           <Route path="/today" element={<TodayOutfit />} />
           <Route path="/calendar" element={<OutfitCalendar />} />
