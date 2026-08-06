@@ -151,8 +151,10 @@ serve(async (req) => {
       .gt("expires_at", nowIso)
       .limit(1);
     if (active && active.length > 0) {
+      // 已有有效验证码：这不是错误，而是「你可以直接输入验证码」的软成功。
+      // 前端据此显示输入框 + 中性提示，而非红字报错把用户挡在外面。
       return new Response(
-        JSON.stringify({ ok: false, error: "验证码已发送，请 15 分钟后再试" }),
+        JSON.stringify({ ok: true, alreadySent: true }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }

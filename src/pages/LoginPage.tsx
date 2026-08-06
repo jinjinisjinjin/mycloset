@@ -31,6 +31,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const [rememberAccount, setRememberAccount] = useState(false);
   const [useOtherPhone, setUseOtherPhone] = useState(false);
   const [error, setError] = useState("");
+  const [hint, setHint] = useState(""); // 中性提示（非错误），如「已存在有效验证码，请输入」
   const [wechatLoading, setWechatLoading] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [showAccountDropdown, setShowAccountDropdown] = useState(false);
@@ -86,6 +87,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setCodeSent(false);
     setCode("");
     setError("");
+    setHint("");
     setShowAccountDropdown(false);
     setUseOtherPhone(false);
     setRememberAccount(true);
@@ -104,6 +106,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         setRememberAccount(false);
       }
     }
+    setHint("");
   };
 
   const handleSendCode = async () => {
@@ -121,6 +124,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       return;
     }
     setError("");
+    setHint("");
     setSendingCode(true);
     const result = authMode === "phone"
       ? await login(phone.startsWith("+") ? phone : `+86${phone}`)
@@ -129,9 +133,16 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     if (result.ok) {
       setCodeSent(true);
       setCountdown(60);
-      toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱" });
+      if (result.alreadySent) {
+        // 已有有效验证码（15 分钟内）：软成功，显示输入框 + 中性提示，而非红字报错
+        setHint("验证码已发送，请输入短信中的 6 位验证码（15 分钟内有效）");
+        setError("");
+      } else {
+        toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱" });
+      }
     } else {
       setError(result.error || "发送失败，请重试");
+      setHint("");
     }
   };
 
@@ -177,6 +188,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setCodeSent(false);
     setCountdown(0);
     setError("");
+    setHint("");
     setShowAccountDropdown(false);
   };
 
@@ -350,7 +362,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
             {verifying ? "验证中..." : "登录/注册"}
           </button>
 
-          <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
+          <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
             更换手机号
           </button>
         </>
@@ -359,6 +371,11 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       {/* Error */}
       {error && (
         <p className="text-xs text-red-400 text-center mb-3">{error}</p>
+      )}
+
+      {/* Neutral hint (not an error) */}
+      {hint && !error && (
+        <p className="text-xs text-muted-foreground text-center mb-3">{hint}</p>
       )}
 
       {/* WeChat login */}

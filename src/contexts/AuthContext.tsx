@@ -17,11 +17,13 @@ const AUTH_CACHE_KEY = "sk_auth_test_user";
 interface AuthResult {
   ok: boolean;
   error?: string;
+  alreadySent?: boolean; // 服务端已有有效验证码（软成功）：前端应显示输入框而非报错
 }
 
 interface SendSmsCodeResponse {
   ok: boolean;
   error?: string;
+  alreadySent?: boolean;
 }
 
 interface VerifySmsCodeResponse {
@@ -198,7 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) return { ok: false, error: await getFunctionErrorMessage(error, "验证码发送失败") };
       if (!data?.ok) return { ok: false, error: data?.error || "发送失败" };
       setState((prev) => ({ ...prev, phone: full }));
-      return { ok: true };
+      return { ok: true, alreadySent: data?.alreadySent === true };
     } catch (error: unknown) {
       return { ok: false, error: await getFunctionErrorMessage(error, "验证码发送失败") };
     }
