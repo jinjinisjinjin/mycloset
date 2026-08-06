@@ -524,19 +524,19 @@ export default function OutfitCalendar() {
           <div className="w-full sm:w-[420px] max-h-[92vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col animate-slide-up" onClick={e => e.stopPropagation()}>
             {/* Header — 单行布局: 日期 | 季节+场景 | 保存 */}
             <div className="shrink-0 px-4 pt-4 pb-2 border-b border-neutral-100 overflow-visible">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
                 {/* 左侧：日期 */}
                 <span className="text-[13px] text-muted-foreground shrink-0">
                   记录 {quickAddDate.replace(/^(\d+)-(\d+)-(\d+)$/, (_,y,m,d) => `${parseInt(m)}月${parseInt(d)}日`)} 穿搭
                 </span>
-                {/* 中间偏右：季节 + 场景 */}
-                <div className="flex items-center gap-2.5 mx-3">
+                {/* 右侧：季节 + 场景 + 保存 + 关闭 */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <DropdownMenu
                     value={quickAddSeason}
                     onChange={(v) => setQuickAddSeason(v)}
                     placeholder="季节"
                     direction="auto"
-                    triggerClassName={`rounded-full px-3 py-1 text-[13px] outline-none cursor-pointer transition-colors ${quickAddSeason ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    triggerClassName={`rounded-full px-2 py-1 text-[12px] outline-none cursor-pointer transition-colors ${quickAddSeason ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
                     items={[
                       { value: "春 🌸", label: "🌸 春" },
                       { value: "夏 ☀️", label: "☀️ 夏" },
@@ -549,18 +549,15 @@ export default function OutfitCalendar() {
                     onChange={(v) => setQuickAddScene(v)}
                     placeholder="场景"
                     direction="auto"
-                    triggerClassName={`rounded-full px-3 py-1 text-[13px] outline-none cursor-pointer transition-colors ${quickAddScene ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
+                    triggerClassName={`rounded-full px-2 py-1 text-[12px] outline-none cursor-pointer transition-colors ${quickAddScene ? "bg-primary/10 text-primary font-medium" : "bg-secondary/60 text-muted-foreground"}`}
                     items={quickAddAllScenes.map(s => ({ value: s, label: s }))}
                   />
-                </div>
-                {/* 右侧：保存 + 关闭 */}
-                <div className="flex items-center gap-2 shrink-0">
                   <button onClick={handleQuickAddSave} disabled={quickAddSaving || quickAddItems.length === 0}
-                    className="rounded-full bg-neutral-800 px-3 py-1.5 text-[11px] font-medium text-white disabled:opacity-40 flex items-center gap-1 hover:bg-neutral-700 transition-colors">
-                    <CheckSquare size={13} />
+                    className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40 flex items-center gap-1 hover:bg-neutral-700 transition-colors shrink-0">
+                    <CheckSquare size={12} />
                     {quickAddSaving ? "保存中..." : "保存穿搭"}
                   </button>
-                  <button onClick={() => setQuickAddOpen(false)} className="p-1.5 rounded-full hover:bg-secondary"><X size={18} /></button>
+                  <button onClick={() => setQuickAddOpen(false)} className="p-1 rounded-full hover:bg-secondary shrink-0"><X size={16} /></button>
                 </div>
               </div>
             </div>
