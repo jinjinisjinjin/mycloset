@@ -33,6 +33,13 @@ function generateTempPassword(): string {
   return Array.from(arr, (b) => chars[b % chars.length]).join("");
 }
 
+// 提取 11 位国内手机号，用于容错比对（兼容 +86xxx / 86xxx / xxx 多种存储格式）
+function bare11(p: string): string | null {
+  const d = (p || "").replace(/\D/g, "");
+  const m = d.match(/(\d{11})$/);
+  return m ? m[1] : null;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -107,27 +114,41 @@ serve(async (req) => {
 
     // 查找或创建该手机号用户，并设置一个临时密码用于内部签发 session
     const tempPassword = generateTempPassword();
-    const barePhone = normalized.replace(/^\+86/, "");
+    const target = bare11(normalized); // 11 位国内号，用于容错比对
+
+    // 通过 admin API 查找已注册用户（按 11 位国内号容错比对，兼容不同存储格式）
+    async function findUserByPhone(bare: string) {
+      let page = 1;
+      for (;;) {
+        const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+        if (error || !data) return null;
+        const found = data.users.find((u) => {
+          const b = bare11(u.phone || "");
+          return b ? b === bare : false;
+        });
+        if (found) return found;
+        if (data.users.length < 200) return null;
+        page++;
+      }
+    }
+
     let userId: string | null = null;
-    const { data: existing } = await supabase
-      .schema("auth")
-      .from("users")
-      .select("id")
-      .or(`phone.eq.${normalized},phone.eq.${barePhone}`)
-      .maybeSingle();
-    if (existing?.id) {
-      userId = existing.id;
-      const { error: updateErr } = await supabase.auth.admin.updateUserById(userId, {
-        password: tempPassword,
+    const existing = target ? await findUserByPhone(target) : null;
+    if (existing) {
+      // 已注册：更新临时密码并规范化手机号格式，随后走登录
+      const { error: updateErr } = await supabase.auth.admin.updateUserById(existing.id, {
+        phone: normalized,
         phone_confirm: true,
+        password: tempPassword,
       });
       if (updateErr) {
-        console.error("Update user password error:", updateErr);
+        console.error("Update user error:", updateErr);
         return new Response(
           JSON.stringify({ ok: false, error: `账号更新失败：${updateErr.message}` }),
           { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
+      userId = existing.id;
     } else {
       const { data: created, error: createErr } = await supabase.auth.admin.createUser({
         phone: normalized,
@@ -135,25 +156,23 @@ serve(async (req) => {
         password: tempPassword,
       });
       if (createErr || !created?.user) {
-        // 手机号可能已存在但查询未匹配（格式差异），用 listUsers 兜底找出来
         if (createErr && /already|exists|registered/i.test(createErr.message)) {
-          const { data: list } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
-          const found = list?.users?.find(
-            (u) => u.phone === normalized || u.phone === barePhone,
-          );
-          if (found) {
-            userId = found.id;
-            const { error: updErr } = await supabase.auth.admin.updateUserById(found.id, {
-              password: tempPassword,
+          // 并发注册刚创建：再查一次
+          const justCreated = target ? await findUserByPhone(target) : null;
+          if (justCreated) {
+            const { error: updErr } = await supabase.auth.admin.updateUserById(justCreated.id, {
+              phone: normalized,
               phone_confirm: true,
+              password: tempPassword,
             });
             if (updErr) {
-              console.error("Fallback update user error:", updErr);
+              console.error("Fallback update error:", updErr);
               return new Response(
                 JSON.stringify({ ok: false, error: `账号更新失败：${updErr.message}` }),
                 { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
               );
             }
+            userId = justCreated.id;
           } else {
             console.error("Create user error:", createErr);
             return new Response(
