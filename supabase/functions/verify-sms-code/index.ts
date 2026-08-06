@@ -197,8 +197,9 @@ serve(async (req) => {
       password: tempPassword,
     });
     if (signInErr || !signInData?.session) {
+      const signInMsg = (signInErr && (signInErr as { message?: string }).message) || "未返回 session";
       console.error("Sign in error:", signInErr);
-      return new Response(JSON.stringify({ ok: false, error: "登录态签发失败，请重试" }), {
+      return new Response(JSON.stringify({ ok: false, error: `登录态签发失败：${signInMsg}` }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
