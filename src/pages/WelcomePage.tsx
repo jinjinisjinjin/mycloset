@@ -13,7 +13,8 @@ export default function WelcomePage() {
 
   const handlePhoneLogin = () => {
     // 手机号登录统一走 LoginPage（含验证码/密码子标签、忘记密码、强制设密码闭环）
-    navigate("/login");
+    // 把欢迎页已勾选的协议状态带过去，避免到了登录页按钮仍因未同意而置灰
+    navigate("/login", { state: { agreementAccepted: agreed } });
   };
 
   const handleWechatLogin = async () => {
