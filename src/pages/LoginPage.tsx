@@ -83,6 +83,8 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value.replace(/\D/g, "").slice(0, 11);
     setPhone(v);
+    setError("");
+    setHint("");
   };
 
   const handleQuickLogin = (account: SavedAccount) => {
@@ -263,14 +265,14 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
           <button
             type="button"
-            onClick={() => { setCodeMode("sms"); setPwd(""); }}
+            onClick={() => { setCodeMode("sms"); setPwd(""); setError(""); setHint(""); }}
             className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
           >
             验证码登录
           </button>
           <button
             type="button"
-            onClick={() => { setCodeMode("password"); setCode(""); }}
+            onClick={() => { setCodeMode("password"); setCode(""); setError(""); setHint(""); }}
             className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
           >
             密码登录
@@ -425,9 +427,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         !codeSent ? (
           <button
             onClick={handleSendCode}
-            disabled={!identityValid || !agreed || sendingCode || countdown > 0}
+            disabled={!identityValid || sendingCode || countdown > 0}
             className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-              identityValid && agreed && !sendingCode && countdown === 0
+              identityValid && !sendingCode && countdown === 0
                 ? "bg-primary text-white hover:bg-primary/90"
                 : "bg-neutral-200 text-muted-foreground"
             }`}
