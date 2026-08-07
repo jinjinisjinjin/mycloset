@@ -307,7 +307,8 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-10 pointer-events-none">{resetPasswordMode ? "找回密码" : "手机号登录"}</h1>
       </div>
 
-      <div className="mb-6 flex flex-col items-center gap-2">
+      {/* Logo / title */}
+      <div className="mb-4 flex flex-col items-center gap-1.5">
         <div className="h-14 w-14 overflow-hidden rounded-2xl bg-white shadow-md">
           <img src="/logo.png" alt="穿什么呀" className="h-full w-full object-cover" />
         </div>
@@ -315,270 +316,288 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <p className="text-xs text-muted-foreground">{resetPasswordMode ? "验证手机号身份，重设你的登录密码" : "登录后同步你的专属衣橱"}</p>
       </div>
 
-      {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示，点一下直接进，不用再发短信 */}
+      {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示 */}
       {oneClickVisible && (
-        <div className="mb-4 rounded-2xl bg-white shadow-sm px-4 py-5 flex flex-col items-center gap-3">
-          <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center">
-            <User size={26} className="text-primary" />
+        <div className="mb-4 rounded-2xl bg-white shadow-sm px-4 py-4 flex flex-col items-center gap-2.5">
+          <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
+            <User size={24} className="text-primary" />
           </div>
           <div className="text-center">
             <p className="text-sm font-medium text-foreground">{remembered.phone ? maskPhone(remembered.phone) : "已登录账号"}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">已记住此账号，点击一键登录</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">已记住此账号，点击一键登录</p>
           </div>
           <button
             onClick={handleOneClickLogin}
             disabled={!agreed || quickLogging}
-            className={`w-full h-12 rounded-xl text-sm font-medium transition-colors ${
+            className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
               agreed && !quickLogging ? "bg-primary text-white hover:bg-primary/90" : "bg-neutral-200 text-muted-foreground"
             }`}
           >
             {quickLogging ? "登录中..." : "一键登录"}
           </button>
-          <button type="button" onClick={() => setUseOneClick(false)} className="text-xs text-muted-foreground hover:text-primary">
-            使用其他账号
-          </button>
-          <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
-            忘记密码？
-          </button>
-        </div>
-      )}
-
-      {EMAIL_LOGIN_ENABLED && (
-        <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
-          <button type="button" onClick={() => switchMode("phone")} className={`h-10 rounded-lg text-sm font-medium transition ${authMode === "phone" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>手机号</button>
-          <button type="button" onClick={() => switchMode("email")} className={`h-10 rounded-lg text-sm font-medium transition ${authMode === "email" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>邮箱</button>
-        </div>
-      )}
-
-      {/* Phone sub-tabs: 验证码登录 / 密码登录（仅在未发码时显示） */}
-      {authMode === "phone" && !codeSent && showNormal && (
-        <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
-          <button
-            type="button"
-            onClick={() => { setCodeMode("sms"); setPwd(""); setError(""); setHint(""); }}
-            className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
-          >
-            验证码登录
-          </button>
-          <button
-            type="button"
-            onClick={() => { setCodeMode("password"); setCode(""); setError(""); setHint(""); }}
-            className={`h-10 rounded-lg text-sm font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
-          >
-            密码登录
-          </button>
-        </div>
-      )}
-
-      {/* Saved accounts — dropdown from phone input */}
-      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" && showNormal && (
-        <div className="mb-3 relative" ref={dropdownRef}>
-          {/* Phone input with dropdown toggle */}
-          <div
-            className="bg-white rounded-xl shadow-sm overflow-hidden cursor-pointer"
-            onClick={() => setShowAccountDropdown((v) => !v)}
-          >
-            <div className="flex items-center px-4">
-              <span className="text-sm text-muted-foreground w-12">+86</span>
-              <input
-                type="tel"
-                value={phone ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : ""}
-                readOnly
-                aria-label="最近登录手机号"
-                className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent cursor-pointer pointer-events-none"
-              />
-              {showAccountDropdown ? (
-                <ChevronDown size={16} className="text-muted-foreground rotate-180 transition-transform" />
-              ) : (
-                <ChevronDown size={16} className="text-muted-foreground transition-transform" />
-              )}
-            </div>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setUseOneClick(false)} className="text-xs text-muted-foreground hover:text-primary">
+              使用其他账号
+            </button>
+            <span className="w-px h-3 bg-neutral-200" />
+            <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
+              忘记密码？
+            </button>
           </div>
-
-          {/* Account dropdown list */}
-          {showAccountDropdown && (
-            <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-neutral-100 overflow-hidden z-20 animate-fade-in">
-              {(savedAccounts.filter((a) => a && a.phone)).map((acct) => (
-                <div
-                  key={acct.phone}
-                  onClick={() => handleQuickLogin(acct)}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50 transition-colors group cursor-pointer"
-                >
-                  <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <User size={14} className="text-primary" />
-                  </div>
-                  <span className="flex-1 text-left text-sm text-foreground">{maskPhone(acct.phone)}</span>
-                  <button
-                    onClick={(e) => handleRemoveAccount(acct.phone, e)}
-                    className="btn-icon w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-red-50 hover:text-red-400"
-                    aria-label={`删除账号 ${maskPhone(acct.phone)}`}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
-              {/* Manual input option at bottom */}
-              <div
-                className="flex items-center gap-3 px-4 py-3 border-t border-neutral-100 hover:bg-neutral-50 transition-colors cursor-pointer"
-                onClick={() => {
-                  setShowAccountDropdown(false);
-                  setPhone("");
-                  setUseOtherPhone(true);
-                  setRememberAccount(false);
-                }}
-              >
-                <div className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0">
-                  <Plus size={16} className="text-muted-foreground" />
-                </div>
-                <span className="text-sm text-muted-foreground">输入其他手机号</span>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Phone input (no saved accounts / other phone / already sending code / password mode) */}
-      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent || codeMode === "password") && showNormal && (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
-          <div className="flex items-center px-4">
-            <span className="text-sm text-muted-foreground w-12">+86</span>
-            <input
-              type="tel"
-              value={phone}
-              onChange={handlePhoneChange}
-              placeholder="请输入手机号"
-              readOnly={codeSent}
-              onClick={() => {
-                // 已发码状态下点击号码栏即可退回编辑，不必去找「更换手机号」
-                if (codeSent) {
-                  setCodeSent(false);
-                  setCode("");
-                  setCountdown(0);
-                  setError("");
-                  setHint("");
-                }
-              }}
-              className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent"
-              autoFocus
-            />
-            {codeSent && (
+      {EMAIL_LOGIN_ENABLED && showNormal && (
+        <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
+          <button type="button" onClick={() => switchMode("phone")} className={`h-9 rounded-lg text-sm font-medium transition ${authMode === "phone" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>手机号</button>
+          <button type="button" onClick={() => switchMode("email")} className={`h-9 rounded-lg text-sm font-medium transition ${authMode === "email" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>邮箱</button>
+        </div>
+      )}
+
+      {/* 手机号登录统一卡片：标签、输入、按钮、忘记密码全部收进一个白框 */}
+      {showNormal && authMode === "phone" && (
+        <div className="mb-4 rounded-2xl bg-white shadow-sm overflow-hidden">
+          {/* 子标签：验证码 / 密码 */}
+          {!codeSent && (
+            <div className="m-3 grid grid-cols-2 rounded-xl bg-neutral-100/70 p-1">
               <button
                 type="button"
-                onClick={() => {
-                  setCodeSent(false);
-                  setCode("");
-                  setCountdown(0);
-                  setError("");
-                  setHint("");
-                }}
-                className="ml-2 shrink-0 text-xs font-medium text-primary"
+                onClick={() => { setCodeMode("sms"); setPwd(""); setError(""); setHint(""); }}
+                className={`h-9 rounded-lg text-sm font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
               >
-                修改
+                验证码登录
               </button>
-            )}
-          </div>
-          {codeMode === "password" && !codeSent && (
-            <div className="flex items-center px-4 border-t border-neutral-100">
-              <input
-                type="password"
-                value={pwd}
-                onChange={(e) => setPwd(e.target.value)}
-                placeholder="请输入密码"
-                className="flex-1 py-3.5 text-sm text-foreground outline-none bg-transparent"
-              />
+              <button
+                type="button"
+                onClick={() => { setCodeMode("password"); setCode(""); setError(""); setHint(""); }}
+                className={`h-9 rounded-lg text-sm font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
+              >
+                密码登录
+              </button>
             </div>
           )}
+
+          <div className="px-3 pb-3">
+            {/* 已保存账号下拉 / 手机号输入 */}
+            {savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" ? (
+              <div className="relative mb-3" ref={dropdownRef}>
+                <div
+                  className="flex items-center rounded-xl bg-neutral-50 px-4 py-3 border border-neutral-100 cursor-pointer"
+                  onClick={() => setShowAccountDropdown((v) => !v)}
+                >
+                  <span className="text-sm text-muted-foreground w-12">+86</span>
+                  <input
+                    type="tel"
+                    value={phone ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : ""}
+                    readOnly
+                    aria-label="最近登录手机号"
+                    className="flex-1 text-sm text-foreground outline-none bg-transparent cursor-pointer pointer-events-none"
+                  />
+                  {showAccountDropdown ? (
+                    <ChevronDown size={16} className="text-muted-foreground rotate-180 transition-transform" />
+                  ) : (
+                    <ChevronDown size={16} className="text-muted-foreground transition-transform" />
+                  )}
+                </div>
+
+                {showAccountDropdown && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl shadow-lg border border-neutral-100 overflow-hidden z-20 animate-fade-in">
+                    {(savedAccounts.filter((a) => a && a.phone)).map((acct) => (
+                      <div
+                        key={acct.phone}
+                        onClick={() => handleQuickLogin(acct)}
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50 transition-colors group cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                          <User size={14} className="text-primary" />
+                        </div>
+                        <span className="flex-1 text-left text-sm text-foreground">{maskPhone(acct.phone)}</span>
+                        <button
+                          onClick={(e) => handleRemoveAccount(acct.phone, e)}
+                          className="btn-icon w-7 h-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-red-50 hover:text-red-400"
+                          aria-label={`删除账号 ${maskPhone(acct.phone)}`}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                    <div
+                      className="flex items-center gap-3 px-4 py-3 border-t border-neutral-100 hover:bg-neutral-50 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setShowAccountDropdown(false);
+                        setPhone("");
+                        setUseOtherPhone(true);
+                        setRememberAccount(false);
+                      }}
+                    >
+                      <div className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0">
+                        <Plus size={16} className="text-muted-foreground" />
+                      </div>
+                      <span className="text-sm text-muted-foreground">输入其他手机号</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden mb-3">
+                <div className="flex items-center px-4">
+                  <span className="text-sm text-muted-foreground w-12">+86</span>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={handlePhoneChange}
+                    placeholder="请输入手机号"
+                    readOnly={codeSent}
+                    onClick={() => {
+                      if (codeSent) {
+                        setCodeSent(false);
+                        setCode("");
+                        setCountdown(0);
+                        setError("");
+                        setHint("");
+                      }
+                    }}
+                    className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
+                    autoFocus
+                  />
+                  {codeSent && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCodeSent(false);
+                        setCode("");
+                        setCountdown(0);
+                        setError("");
+                        setHint("");
+                      }}
+                      className="ml-2 shrink-0 text-xs font-medium text-primary"
+                    >
+                      修改
+                    </button>
+                  )}
+                </div>
+                {codeMode === "password" && !codeSent && (
+                  <div className="flex items-center px-4 border-t border-neutral-100">
+                    <input
+                      type="password"
+                      value={pwd}
+                      onChange={(e) => setPwd(e.target.value)}
+                      placeholder="请输入密码"
+                      className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 验证码输入 */}
+            {codeSent && codeMode === "sms" && (
+              <div className="rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden mb-3">
+                <input
+                  type="tel"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="请输入短信验证码"
+                  className="w-full px-4 py-3 text-sm text-foreground outline-none bg-transparent"
+                  autoFocus
+                />
+              </div>
+            )}
+
+            {/* 找回密码流程提示 */}
+            {resetPasswordMode && codeSent && (
+              <p className="text-xs text-muted-foreground text-center mb-3">验证通过后，将为该手机号重设登录密码</p>
+            )}
+
+            {/* 记住账号 */}
+            {!codeSent && codeMode === "sms" && (
+              <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
+                记住此账号（仅保存在本机）
+              </label>
+            )}
+
+            {/* 主操作按钮 */}
+            {codeMode === "sms" ? (
+              !codeSent ? (
+                <button
+                  onClick={handleSendCode}
+                  disabled={!identityValid || sendingCode || countdown > 0}
+                  className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
+                    identityValid && !sendingCode && countdown === 0
+                      ? "bg-primary text-white hover:bg-primary/90"
+                      : "bg-neutral-200 text-muted-foreground"
+                  }`}
+                >
+                  {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={handleVerify}
+                    disabled={!canSubmit || verifying}
+                    className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
+                      canSubmit && !verifying
+                        ? "bg-primary text-white hover:bg-primary/90"
+                        : "bg-neutral-200 text-muted-foreground"
+                    }`}
+                  >
+                    {verifying ? "验证中..." : resetPasswordMode ? "验证并重置" : "登录/注册"}
+                  </button>
+                  <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mt-2 w-full text-xs text-muted-foreground hover:text-primary">
+                    更换手机号
+                  </button>
+                </>
+              )
+            ) : (
+              <button
+                onClick={handlePasswordLogin}
+                disabled={!identityValid || !agreed || !pwd || verifying}
+                className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
+                  identityValid && agreed && pwd && !verifying
+                    ? "bg-primary text-white hover:bg-primary/90"
+                    : "bg-neutral-200 text-muted-foreground"
+                }`}
+              >
+                {verifying ? "登录中..." : "登录"}
+              </button>
+            )}
+
+            {/* 忘记密码 */}
+            <div className="mt-2 flex justify-center">
+              <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
+                忘记密码？
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {EMAIL_LOGIN_ENABLED && authMode === "email" && !codeSent && showNormal && (
-        <div className="mb-3 overflow-hidden rounded-xl bg-white shadow-sm">
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value.trimStart())}
-            placeholder="请输入邮箱地址"
-            className="w-full bg-transparent px-4 py-3.5 text-sm text-foreground outline-none"
-            autoComplete="email"
-            autoFocus
-          />
-        </div>
-      )}
-
-      {authMode === "phone" && !codeSent && codeMode === "sms" && showNormal && (
-        <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-          <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
-          记住此账号（仅保存在本机）
-        </label>
-      )}
-
-      {/* 验证码登录 / 密码登录 两种流程 */}
-      {showNormal && codeMode === "sms" ? (
-        !codeSent ? (
+      {EMAIL_LOGIN_ENABLED && authMode === "email" && showNormal && (
+        <div className="mb-4 rounded-2xl bg-white shadow-sm overflow-hidden p-3">
+          <div className="mb-3 rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden">
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value.trimStart())}
+              placeholder="请输入邮箱地址"
+              className="w-full bg-transparent px-4 py-3 text-sm text-foreground outline-none"
+              autoComplete="email"
+              autoFocus
+            />
+          </div>
           <button
             onClick={handleSendCode}
-            disabled={!identityValid || sendingCode || countdown > 0}
-            className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-              identityValid && !sendingCode && countdown === 0
+            disabled={!emailValid || sendingCode || countdown > 0}
+            className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
+              emailValid && !sendingCode && countdown === 0
                 ? "bg-primary text-white hover:bg-primary/90"
                 : "bg-neutral-200 text-muted-foreground"
             }`}
           >
             {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
           </button>
-        ) : (
-          <>
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
-              <input
-                type="tel"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="请输入短信验证码"
-                className="w-full px-4 py-3.5 text-sm text-foreground outline-none bg-transparent"
-                autoFocus
-              />
-            </div>
-
-            {resetPasswordMode && (
-              <p className="text-xs text-muted-foreground text-center -mt-1 mb-3">验证通过后，将为该手机号重设登录密码</p>
-            )}
-
-            <button
-              onClick={handleVerify}
-              disabled={!canSubmit || verifying}
-              className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-                canSubmit && !verifying
-                  ? "bg-primary text-white hover:bg-primary/90"
-                  : "bg-neutral-200 text-muted-foreground"
-              }`}
-            >
-              {verifying ? "验证中..." : resetPasswordMode ? "验证并重置" : "登录/注册"}
-            </button>
-
-            <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
-              更换手机号
-            </button>
-          </>
-        )
-      ) : (
-        <button
-          onClick={handlePasswordLogin}
-          disabled={!identityValid || !agreed || !pwd || verifying}
-          className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-            identityValid && agreed && pwd && !verifying
-              ? "bg-primary text-white hover:bg-primary/90"
-              : "bg-neutral-200 text-muted-foreground"
-          }`}
-        >
-          {verifying ? "登录中..." : "登录"}
-        </button>
-      )}
-
-      {/* 「忘记密码」常驻入口：手机号模式且展示普通登录流程时可见（一键登录卡场景需先点「使用其他账号」） */}
-      {showNormal && authMode === "phone" && (
-        <button type="button" onClick={handleForgotPassword} className="mb-3 w-full text-center text-xs text-muted-foreground hover:text-primary">
-          忘记密码？
-        </button>
+        </div>
       )}
 
       {/* Error */}
@@ -591,27 +610,28 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <p className="text-xs text-muted-foreground text-center mb-3">{hint}</p>
       )}
 
-      {/* WeChat login */}
-      <div className="flex items-center gap-3 my-4">
-        <div className="flex-1 h-px bg-neutral-200" />
-        <span className="text-xs text-muted-foreground">其他登录方式</span>
-        <div className="flex-1 h-px bg-neutral-200" />
+      {/* 其他登录方式 */}
+      <div className="mt-2 mb-3">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="flex-1 h-px bg-neutral-200" />
+          <span className="text-xs text-muted-foreground">其他登录方式</span>
+          <div className="flex-1 h-px bg-neutral-200" />
+        </div>
+        <button
+          onClick={handleWechatLogin}
+          disabled={!agreed || wechatLoading}
+          className={`w-full h-11 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+            agreed && !wechatLoading
+              ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
+              : "bg-neutral-200 text-muted-foreground"
+          }`}
+        >
+          {wechatLoading ? "跳转中..." : (<><span className={agreed && !wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
+        </button>
       </div>
 
-      <button
-        onClick={handleWechatLogin}
-        disabled={!agreed || wechatLoading}
-        className={`w-full h-12 rounded-xl text-sm font-medium mb-3 flex items-center justify-center gap-2 transition-colors ${
-          agreed && !wechatLoading
-            ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
-            : "bg-neutral-200 text-muted-foreground"
-        }`}
-      >
-        {wechatLoading ? "跳转中..." : (<><span className={agreed && !wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
-      </button>
-
       {/* Agreement */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 mb-4">
         <input
           id="login-agreement"
           type="checkbox"
@@ -627,7 +647,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </span>
       </div>
 
-      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(280px,85vw)] pt-8 opacity-80 pointer-events-none select-none" />
+      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(260px,80vw)] pt-6 opacity-80 pointer-events-none select-none" />
       <img src="/wardrobe-rabbit.png" alt="" className="absolute right-5 top-5 w-16 opacity-75 pointer-events-none select-none" />
     </div>
   );
