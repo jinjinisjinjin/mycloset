@@ -172,14 +172,11 @@ serve(async (req) => {
       });
     }
 
-    // 校验通过：立即作废该验证码。
-    // 注意：除了把 attempts 标为已用，还要把 expires_at 改成过去时间，
-    // 否则 send-sms-code 会把它当成「15 分钟内有效验证码」而拒绝重发，
-    // 导致用户登录成功一次后、App 退出再进时无法获取新验证码。
-    await supabase
-      .from("sms_verification_codes")
-      .update({ attempts: 999, expires_at: new Date(Date.now() - 1000).toISOString() })
-      .eq("id", row.id);
+    // 校验通过：不做任何作废处理，验证码在 15 分钟内可重复使用。
+    // 设计意图：同一条码在有效期内可多次登录（如 App 被退出后再登），不是一次性。
+    //  - 不修改 attempts：不会因登录成功就把码锁死（避免「尝试次数过多」）。
+    //  - 不修改 expires_at：send-sms-code 仍按 expires_at>now 拦着重发，保留「15 分钟内不能重发」以省短信费。
+    // 仅错误尝试会累加 attempts（>=5 时拦截，防止爆破）；码自然过期后失效。
 
     // 查找或创建该手机号用户（签发 session 优先用 admin.createSession，不再依赖临时密码）
     const target = bare11(normalized); // 11 位国内号，用于容错比对
