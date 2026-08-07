@@ -317,24 +317,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           <img src="/logo.png" alt="穿什么呀" className="h-full w-full object-cover" />
         </div>
         <p className="text-sm font-semibold text-foreground">穿什么呀</p>
-        <p className="text-xs text-muted-foreground">{resetPasswordMode ? "验证手机号身份，重设你的登录密码" : "登录后同步你的专属衣橱"}</p>
-      </div>
-
-      {/* Agreement：放在登录卡片上方，确保用户填写时能看到 */}
-      <div className="flex items-center gap-2 mb-4 px-1">
-        <input
-          id="login-agreement"
-          type="checkbox"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          className="w-4 h-4 accent-primary rounded"
-        />
-        <span className="text-xs text-muted-foreground">
-          <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
-          <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
-          和
-          <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
-        </span>
+        {resetPasswordMode && <p className="text-xs text-muted-foreground">验证手机号身份，重设你的登录密码</p>}
       </div>
 
       {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示 */}
@@ -649,6 +632,23 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         >
           {wechatLoading ? "跳转中..." : (<><span className={!wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
         </button>
+      </div>
+
+      {/* Agreement：放在页面底部 */}
+      <div className="flex items-center gap-2 mt-4 px-1">
+        <input
+          id="login-agreement"
+          type="checkbox"
+          checked={agreed}
+          onChange={(e) => setAgreed(e.target.checked)}
+          className="w-4 h-4 accent-primary rounded"
+        />
+        <span className="text-xs text-muted-foreground">
+          <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
+          <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
+          和
+          <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
+        </span>
       </div>
 
       <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(280px,85vw)] pt-8 opacity-80 pointer-events-none select-none" />
