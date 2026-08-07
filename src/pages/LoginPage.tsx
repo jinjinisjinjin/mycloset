@@ -17,7 +17,7 @@ interface LoginPageProps {
 export default function LoginPage({ agreementAccepted = false, onBack }: LoginPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loading, loginWithWechat } = useAuth();
+  const { login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loading, loginWithWechat, getRememberedSession, quickLogin } = useAuth();
 
   const [authMode, setAuthMode] = useState<"phone" | "email">("phone");
   const [phone, setPhone] = useState("");
@@ -38,6 +38,10 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const [wechatLoading, setWechatLoading] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [showAccountDropdown, setShowAccountDropdown] = useState(false);
+  // 一键登录（记住账号且登录态仍有效时显示）：remembered 保存本机持久化会话摘要，useOneClick 控制是否展示一键卡
+  const [remembered, setRemembered] = useState<{ valid: boolean; phone: string | null }>({ valid: false, phone: null });
+  const [useOneClick, setUseOneClick] = useState(false);
+  const [quickLogging, setQuickLogging] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -68,6 +72,18 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     }
   }, []);
 
+  // 读取本机持久化的登录态：若仍在 90 天有效期内，则展示「一键登录」入口（无需再发短信）
+  useEffect(() => {
+    let active = true;
+    void getRememberedSession().then((r) => {
+      if (!active) return;
+      setRemembered(r);
+      setUseOneClick(r.valid && !resetPasswordMode);
+    });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Close dropdown on outside click
   useEffect(() => {
     if (!showAccountDropdown) return;
@@ -96,6 +112,29 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setShowAccountDropdown(false);
     setUseOtherPhone(false);
     setRememberAccount(true);
+  };
+
+  const handleOneClickLogin = async () => {
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
+    setError("");
+    setQuickLogging(true);
+    const result = await quickLogin();
+    setQuickLogging(false);
+    if (result.ok) {
+      toast({ title: "登录成功" });
+      if (result.needsPasswordSetup) {
+        navigate("/set-password", { state: { mode: "register" }, replace: true });
+      } else {
+        navigate("/profile", { replace: true });
+      }
+    } else {
+      // 登录态失效（如已过期）：退回普通登录流程，让用户重新获取验证码
+      setError(result.error || "一键登录失败，请重新获取验证码");
+      setUseOneClick(false);
+    }
   };
 
   const handleRemoveAccount = (savedPhone: string, e: React.MouseEvent) => {
@@ -224,6 +263,11 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const identityValid = authMode === "phone" ? /^1[3-9]\d{9}$/.test(phone) : emailValid;
   const canSubmit = identityValid && code.length === 6 && agreed;
 
+  // 一键登录卡片：记住账号、登录态仍有效、且处于手机号模式（非「忘记密码」流程）时才展示
+  const oneClickVisible = remembered.valid && useOneClick && !resetPasswordMode && authMode === "phone";
+  // 普通登录流程：未展示一键卡片时显示（或用户主动选择「使用其他账号」）
+  const showNormal = !oneClickVisible;
+
   const switchMode = (mode: "phone" | "email") => {
     if (mode === authMode) return;
     setAuthMode(mode);
@@ -271,6 +315,31 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <p className="text-xs text-muted-foreground">{resetPasswordMode ? "验证手机号身份，重设你的登录密码" : "登录后同步你的专属衣橱"}</p>
       </div>
 
+      {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示，点一下直接进，不用再发短信 */}
+      {oneClickVisible && (
+        <div className="mb-4 rounded-2xl bg-white shadow-sm px-4 py-5 flex flex-col items-center gap-3">
+          <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center">
+            <User size={26} className="text-primary" />
+          </div>
+          <div className="text-center">
+            <p className="text-sm font-medium text-foreground">{remembered.phone ? maskPhone(remembered.phone) : "已登录账号"}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">已记住此账号，点击一键登录</p>
+          </div>
+          <button
+            onClick={handleOneClickLogin}
+            disabled={!agreed || quickLogging}
+            className={`w-full h-12 rounded-xl text-sm font-medium transition-colors ${
+              agreed && !quickLogging ? "bg-primary text-white hover:bg-primary/90" : "bg-neutral-200 text-muted-foreground"
+            }`}
+          >
+            {quickLogging ? "登录中..." : "一键登录"}
+          </button>
+          <button type="button" onClick={() => setUseOneClick(false)} className="text-xs text-muted-foreground hover:text-primary">
+            使用其他账号
+          </button>
+        </div>
+      )}
+
       {EMAIL_LOGIN_ENABLED && (
         <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
           <button type="button" onClick={() => switchMode("phone")} className={`h-10 rounded-lg text-sm font-medium transition ${authMode === "phone" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>手机号</button>
@@ -279,7 +348,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       )}
 
       {/* Phone sub-tabs: 验证码登录 / 密码登录（仅在未发码时显示） */}
-      {authMode === "phone" && !codeSent && (
+      {authMode === "phone" && !codeSent && showNormal && (
         <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
           <button
             type="button"
@@ -299,7 +368,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       )}
 
       {/* Saved accounts — dropdown from phone input */}
-      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" && (
+      {authMode === "phone" && savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" && showNormal && (
         <div className="mb-3 relative" ref={dropdownRef}>
           {/* Phone input with dropdown toggle */}
           <div
@@ -366,7 +435,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       )}
 
       {/* Phone input (no saved accounts / other phone / already sending code / password mode) */}
-      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent || codeMode === "password") && (
+      {authMode === "phone" && (savedAccounts.length === 0 || useOtherPhone || codeSent || codeMode === "password") && showNormal && (
         <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-3">
           <div className="flex items-center px-4">
             <span className="text-sm text-muted-foreground w-12">+86</span>
@@ -419,7 +488,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
       )}
 
-      {EMAIL_LOGIN_ENABLED && authMode === "email" && !codeSent && (
+      {EMAIL_LOGIN_ENABLED && authMode === "email" && !codeSent && showNormal && (
         <div className="mb-3 overflow-hidden rounded-xl bg-white shadow-sm">
           <input
             type="email"
@@ -433,7 +502,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
       )}
 
-      {authMode === "phone" && !codeSent && codeMode === "sms" && (
+      {authMode === "phone" && !codeSent && codeMode === "sms" && showNormal && (
         <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
           <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
           记住此账号（仅保存在本机）
@@ -441,7 +510,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       )}
 
       {/* 验证码登录 / 密码登录 两种流程 */}
-      {codeMode === "sms" ? (
+      {showNormal && codeMode === "sms" ? (
         !codeSent ? (
           <button
             onClick={handleSendCode}

@@ -143,6 +143,10 @@ interface AuthContextValue extends AuthState {
   loginWithWechat: () => Promise<AuthResult>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  // 读取本机持久化的登录态摘要（用于登录页「一键登录」入口）：返回是否有效 + 手机号
+  getRememberedSession: () => Promise<{ valid: boolean; phone: string | null }>;
+  // 用本机持久化的登录态直接恢复登录（一键登录），不重新发短信
+  quickLogin: () => Promise<AuthResult>;
 }
 
 const AuthCtx = createContext<AuthContextValue | null>(null);
@@ -269,7 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, applySession]);
 
   // 真实密码会话（autoRefreshToken 已关闭）手动定时刷新，保持长期登录。
-  // 自签 token（SMS 登录）的 refresh_token 是假 JWT，跳过刷新，靠 30 天有效期。
+  // 自签 token（SMS 登录）的 refresh_token 是假 JWT，跳过刷新，靠 90 天有效期。
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
@@ -285,6 +289,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, 50 * 60 * 1000); // 每 50 分钟
     return () => clearInterval(timer);
   }, []);
+
+  // 读取本机持久化的登录态摘要：是否仍在有效期内 + 手机号（用于登录页「一键登录」入口）。
+  const getRememberedSession = useCallback(async (): Promise<{ valid: boolean; phone: string | null }> => {
+    try {
+      const raw = await getSessionItem(PERSIST_SESSION_KEY);
+      if (!raw) return { valid: false, phone: null };
+      const saved = JSON.parse(raw) as Session & { expires_at?: number };
+      const nowSec = Math.floor(Date.now() / 1000);
+      const exp = saved.expires_at ?? 0;
+      const phone = (saved.user?.phone as string | undefined) ?? null;
+      if (exp !== 0 && exp <= nowSec) return { valid: false, phone: null };
+      return { valid: true, phone };
+    } catch {
+      return { valid: false, phone: null };
+    }
+  }, []);
+
+  // 一键登录：用本机持久化的登录态直接恢复登录，无需重新发短信验证码。
+  const quickLogin = useCallback(async (): Promise<AuthResult> => {
+    try {
+      const raw = await getSessionItem(PERSIST_SESSION_KEY);
+      if (!raw) return { ok: false, error: "没有可恢复的登录态，请重新获取验证码" };
+      const saved = JSON.parse(raw) as Session & { expires_at?: number };
+      const nowSec = Math.floor(Date.now() / 1000);
+      const exp = saved.expires_at ?? 0;
+      if (exp !== 0 && exp <= nowSec) {
+        await removeSessionItem(PERSIST_SESSION_KEY);
+        return { ok: false, error: "登录态已过期，请重新获取验证码" };
+      }
+      const { error: setErr } = await sb.auth.setSession({
+        access_token: saved.access_token,
+        refresh_token: saved.refresh_token,
+      });
+      if (setErr) return { ok: false, error: getAuthErrorMessage(setErr, "一键登录失败") };
+      try {
+        await sb.auth.getUser();
+      } catch (refreshErr: unknown) {
+        console.warn("[auth] 一键登录后刷新用户信息失败", refreshErr);
+      }
+      const { data } = await sb.auth.getSession();
+      applySession(data.session);
+      const u = data.session?.user;
+      const needsPasswordSetup =
+        !!u?.phone && u?.app_metadata?.password_set !== true;
+      return { ok: true, needsPasswordSetup };
+    } catch (error: unknown) {
+      return { ok: false, error: getAuthErrorMessage(error, "一键登录失败") };
+    }
+  }, [applySession]);
 
   // 发送验证码（走自建阿里云短信通道，不经 Supabase 原生 OTP）
   const login = async (phone: string): Promise<AuthResult> => {
@@ -436,7 +489,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ ...state, login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh, getRememberedSession, quickLogin }}>
       {children}
     </AuthCtx.Provider>
   );

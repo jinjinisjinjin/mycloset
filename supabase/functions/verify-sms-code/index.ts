@@ -89,7 +89,7 @@ async function mintSessionTokens(
       app_metadata: user?.app_metadata ?? {},
     },
     secret,
-    60 * 60 * 24 * 30, // 30 天；本环境无 DB session 可供 refresh，故用较长有效期
+    60 * 60 * 24 * 90, // 90 天；本环境无 DB session 可供 refresh，故用较长有效期
   );
   const refreshToken = await signJwt(
     { ...baseClaims, session_id: crypto.randomUUID() },
