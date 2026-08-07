@@ -239,10 +239,28 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     <div className="app-page app-bottom-space relative px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] bg-[#F7F7F7] flex flex-col">
       {/* Top bar */}
       <div className="flex items-center mb-3">
-        <button onClick={() => onBack ? onBack() : navigate("/")} className="btn-icon w-10 h-10 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10" aria-label="返回登录方式">
+        <button
+          onClick={() => {
+            if (resetPasswordMode) {
+              // 退出「忘记密码」流程，回到正常登录
+              setResetPasswordMode(false);
+              setCodeSent(false);
+              setCode("");
+              setCountdown(0);
+              setError("");
+              setHint("");
+            } else if (onBack) {
+              onBack();
+            } else {
+              navigate("/");
+            }
+          }}
+          className="btn-icon w-10 h-10 rounded-full bg-white flex items-center justify-center text-muted-foreground shadow-sm relative z-10"
+          aria-label="返回"
+        >
           <ChevronLeft size={18} />
         </button>
-        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-10 pointer-events-none">手机号登录</h1>
+        <h1 className="flex-1 text-center text-base font-semibold text-foreground -ml-10 pointer-events-none">{resetPasswordMode ? "找回密码" : "手机号登录"}</h1>
       </div>
 
       <div className="mb-6 flex flex-col items-center gap-2">
@@ -250,7 +268,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           <img src="/logo.png" alt="穿什么呀" className="h-full w-full object-cover" />
         </div>
         <p className="text-sm font-semibold text-foreground">穿什么呀</p>
-        <p className="text-xs text-muted-foreground">登录后同步你的专属衣橱</p>
+        <p className="text-xs text-muted-foreground">{resetPasswordMode ? "验证手机号身份，重设你的登录密码" : "登录后同步你的专属衣橱"}</p>
       </div>
 
       {EMAIL_LOGIN_ENABLED && (
@@ -449,6 +467,10 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               />
             </div>
 
+            {resetPasswordMode && (
+              <p className="text-xs text-muted-foreground text-center -mt-1 mb-3">验证通过后，将为该手机号重设登录密码</p>
+            )}
+
             <button
               onClick={handleVerify}
               disabled={!canSubmit || verifying}
@@ -458,7 +480,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                   : "bg-neutral-200 text-muted-foreground"
               }`}
             >
-              {verifying ? "验证中..." : "登录/注册"}
+              {verifying ? "验证中..." : resetPasswordMode ? "验证并重置" : "登录/注册"}
             </button>
 
             <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
