@@ -268,30 +268,23 @@ serve(async (req) => {
       if (!userId && created?.user) userId = created.user.id;
     }
 
-    // 签发 session：
-    // - 已设真实密码的账号(password_set===true)：用项目 JWT 密钥自行签发会话 token，
-    //   完全不碰用户密码（避免短信登录冲掉密码、导致之后密码登录失效）。
-    // - 未设密码的账号：用临时密码 signInWithPassword 签发（无真实密码可冲掉，安全）。
+    // 签发 session：统一用项目 JWT 密钥自行签发会话 token（已设 / 未设真实密码都走这里）。
+    // 关键设计——彻底去掉「临时密码」分支：
+    //  - 完全不碰用户在 auth 里已设的真实密码（避免短信登录冲掉密码、导致之后密码登录失效）；
+    //  - 未设密码的账号也用自签 token 登录，不再生成随机临时密码覆盖账号密码。
+    //    否则用户永远不知道自己的密码、账号密码登录永远失败，且与 needsPasswordSetup 流程互相打架。
+    // 这样「短信登录」与「手机号+密码登录」互不干扰：前者永远可用，后者在用户于 App 内设置密码后可用。
     const jwtSecret = Deno.env.get("JWT_SECRET");
-    const hasRealPassword = needsPasswordSetup === false;
-
-    if (hasRealPassword && !jwtSecret) {
-      // 密钥未配置时，绝不为已设密码的账号覆盖密码；引导其使用密码登录
-      return new Response(
-        JSON.stringify({ ok: false, code: "USE_PASSWORD", error: "该账号已设置密码，请使用密码登录" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
 
     let accessToken: string;
     let refreshToken: string;
 
-    if (hasRealPassword && jwtSecret) {
+    if (jwtSecret) {
       const minted = await mintSessionTokens(userId, normalized, jwtSecret, supabaseUrl, supabase);
       accessToken = minted.accessToken;
       refreshToken = minted.refreshToken;
-    } else {
-      // 未设密码：临时密码签发（不会冲掉任何真实密码）
+    } else if (needsPasswordSetup) {
+      // 兜底（密钥未配置）：未设密码账号用临时密码签发（无真实密码可冲掉，安全）。
       const tempPassword = generateTempPassword();
       const { error: updErr } = await supabase.auth.admin.updateUserById(userId, { password: tempPassword });
       if (updErr) {
@@ -311,6 +304,12 @@ serve(async (req) => {
       }
       accessToken = si.session.access_token;
       refreshToken = si.session.refresh_token;
+    } else {
+      // 兜底（密钥未配置 + 已设密码）：引导其使用密码登录
+      return new Response(
+        JSON.stringify({ ok: false, code: "USE_PASSWORD", error: "该账号已设置密码，请使用密码登录" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
     const signInData = { session: { access_token: accessToken, refresh_token: refreshToken } };
