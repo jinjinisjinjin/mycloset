@@ -1784,12 +1784,12 @@ export default function Wardrobe() {
             onDoubleClick={(e) => { e.preventDefault(); setSelectedItem(null); setEditItem(item); }}>
             <div className="aspect-[4/5] rounded-lg bg-white flex items-center justify-center overflow-hidden mb-1 p-1">
               {item.imageUrl ? (
-                <CachedImage src={item.imageUrl} alt={item.name || item.category} className="w-full h-full object-cover" />
+                <CachedImage src={item.imageUrl} alt={item.subCategory || item.name || item.category} className="w-full h-full object-cover" />
               ) : (
-                <span className="text-lg text-neutral-400">{item.name || item.category}</span>
+                <span className="text-lg text-neutral-400">{item.subCategory || item.name || item.category}</span>
               )}
             </div>
-            <p className="text-[10px] font-medium text-foreground truncate text-center">{item.name || item.category}</p>
+            <p className="text-[10px] font-medium text-foreground truncate text-center">{item.subCategory || item.name || item.category}</p>
             {settings.priceVisible && item.price > 0 && (
               <p className="text-[10px] text-primary text-center font-medium">¥{item.price}</p>
             )}
