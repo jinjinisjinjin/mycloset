@@ -172,10 +172,13 @@ serve(async (req) => {
       });
     }
 
-    // 校验通过：标记已用
+    // 校验通过：立即作废该验证码。
+    // 注意：除了把 attempts 标为已用，还要把 expires_at 改成过去时间，
+    // 否则 send-sms-code 会把它当成「15 分钟内有效验证码」而拒绝重发，
+    // 导致用户登录成功一次后、App 退出再进时无法获取新验证码。
     await supabase
       .from("sms_verification_codes")
-      .update({ attempts: 999 })
+      .update({ attempts: 999, expires_at: new Date(Date.now() - 1000).toISOString() })
       .eq("id", row.id);
 
     // 查找或创建该手机号用户（签发 session 优先用 admin.createSession，不再依赖临时密码）
