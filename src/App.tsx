@@ -48,10 +48,11 @@ const PasswordSetupGuard = () => {
   useEffect(() => {
     if (loading) return;
     if (!user || !session) return;
+    // 只有手机号账号需要设置登录密码；微信/邮箱账号没有 phone，不应被强跳设密码页
+    if (!user.phone) return;
     const passwordSet = session.user?.app_metadata?.password_set === true;
     if (!passwordSet && location.pathname !== "/set-password") {
-      const mode = location.pathname === "/login" ? "register" : "register";
-      navigate("/set-password", { state: { mode }, replace: true });
+      navigate("/set-password", { state: { mode: "register" }, replace: true });
     }
   }, [loading, user, session, location.pathname, navigate]);
 
