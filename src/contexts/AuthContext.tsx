@@ -229,13 +229,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applySession]);
 
+  // 自签 token 的 refresh_token 是三段式 JWT（base64），Supabase 刷新必失败；
+  // 真实密码会话的 refresh_token 是不透明的服务端串，可安全手动刷新。
+  const isSelfSignedRefresh = (token?: string): boolean =>
+    !!token && token.split(".").length === 3;
+
   useEffect(() => {
     void refresh();
+
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      if (_event === "SIGNED_OUT") {
+        // 非主动登出（如假 refresh_token 刷新失败触发的 SIGNED_OUT）：
+        // 若本地兜底登录态仍有效，则忽略这次登出、用兜底态重建会话，避免被弹回登录页。
+        // 真实 logout() 会先清掉 PERSIST_SESSION_KEY，所以不会误恢复。
+        const raw = (() => {
+          try { return localStorage.getItem(PERSIST_SESSION_KEY); } catch { return null; }
+        })();
+        if (raw) {
+          try {
+            const saved = JSON.parse(raw) as { session?: { access_token: string; refresh_token: string; expires_at?: number } };
+            const exp = saved.session?.expires_at ?? 0;
+            const nowSec = Math.floor(Date.now() / 1000);
+            if (saved.session && (exp === 0 || exp > nowSec)) {
+              console.warn("[auth] 忽略非主动 SIGNED_OUT，用本地兜底态恢复登录");
+              void sb.auth.setSession({
+                access_token: saved.session.access_token,
+                refresh_token: saved.session.refresh_token,
+              });
+              return;
+            }
+          } catch { /* ignore */ }
+        }
+      }
       applySession(session);
     });
     return () => sub.subscription.unsubscribe();
   }, [refresh, applySession]);
+
+  // 真实密码会话（autoRefreshToken 已关闭）手动定时刷新，保持长期登录。
+  // 自签 token（SMS 登录）的 refresh_token 是假 JWT，跳过刷新，靠 30 天有效期。
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const { data } = await sb.auth.getSession();
+        const rt = data.session?.refresh_token;
+        if (!rt || isSelfSignedRefresh(rt)) return; // 自签 token 不刷新
+        const { error } = await sb.auth.refreshSession();
+        if (error) console.warn("[auth] 手动刷新失败", error);
+        else console.log("[auth] 密码会话已手动刷新");
+      } catch (error: unknown) {
+        console.warn("[auth] 手动刷新异常", error);
+      }
+    }, 50 * 60 * 1000); // 每 50 分钟
+    return () => clearInterval(timer);
+  }, []);
 
   // 发送验证码（走自建阿里云短信通道，不经 Supabase 原生 OTP）
   const login = async (phone: string): Promise<AuthResult> => {

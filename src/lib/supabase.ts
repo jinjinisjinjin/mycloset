@@ -12,7 +12,10 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
-    autoRefreshToken: true,
+    // 关闭自动刷新：短信登录拿到的自签 JWT 的 refresh_token 是假的，
+    // autoRefreshToken 会在后台拿假 token 刷新被拒 → 触发 SIGNED_OUT 把用户踢回登录页。
+    // 改为前端手动刷新（仅对真实密码会话），自签 token 靠 30 天有效期自然过期。
+    autoRefreshToken: false,
     // 必须开启：微信等 OAuth 登录跳回时，客户端要从 URL 里解析登录态
     detectSessionInUrl: true,
   },
