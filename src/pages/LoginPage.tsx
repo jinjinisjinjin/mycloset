@@ -337,6 +337,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           <button type="button" onClick={() => setUseOneClick(false)} className="text-xs text-muted-foreground hover:text-primary">
             使用其他账号
           </button>
+          <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
+            忘记密码？
+          </button>
         </div>
       )}
 
@@ -558,22 +561,24 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           </>
         )
       ) : (
-        <>
-          <button
-            onClick={handlePasswordLogin}
-            disabled={!identityValid || !agreed || !pwd || verifying}
-            className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
-              identityValid && agreed && pwd && !verifying
-                ? "bg-primary text-white hover:bg-primary/90"
-                : "bg-neutral-200 text-muted-foreground"
-            }`}
-          >
-            {verifying ? "登录中..." : "登录"}
-          </button>
-          <button type="button" onClick={handleForgotPassword} className="mb-3 w-full text-xs text-muted-foreground hover:text-primary">
-            忘记密码？
-          </button>
-        </>
+        <button
+          onClick={handlePasswordLogin}
+          disabled={!identityValid || !agreed || !pwd || verifying}
+          className={`w-full h-12 rounded-xl text-sm font-medium mb-3 transition-colors ${
+            identityValid && agreed && pwd && !verifying
+              ? "bg-primary text-white hover:bg-primary/90"
+              : "bg-neutral-200 text-muted-foreground"
+          }`}
+        >
+          {verifying ? "登录中..." : "登录"}
+        </button>
+      )}
+
+      {/* 「忘记密码」常驻入口：手机号模式且展示普通登录流程时可见（一键登录卡场景需先点「使用其他账号」） */}
+      {showNormal && authMode === "phone" && (
+        <button type="button" onClick={handleForgotPassword} className="mb-3 w-full text-center text-xs text-muted-foreground hover:text-primary">
+          忘记密码？
+        </button>
       )}
 
       {/* Error */}
