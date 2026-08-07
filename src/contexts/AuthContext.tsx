@@ -10,6 +10,7 @@ import {
 } from "@supabase/supabase-js";
 import { sb, removeAccount, saveAccount } from "@/lib/supabase";
 import { safeSetItem } from "@/lib/storageGuard";
+import { getSessionItem, removeSessionItem, setSessionItem } from "@/lib/sessionStorage";
 import { setActiveProfileId } from "@/lib/store";
 import { syncProfileOnLogin } from "@/lib/profileSync";
 
@@ -176,11 +177,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     }
     // 同步兜底持久化：有登录态就存一份完整 session，无登录态（登出）就清掉
-    try {
-      if (session) safeSetItem(PERSIST_SESSION_KEY, JSON.stringify(session));
-      else localStorage.removeItem(PERSIST_SESSION_KEY);
-    } catch (error: unknown) {
-      console.warn("[auth] 兜底登录态持久化失败", error);
+    if (session) {
+      void setSessionItem(PERSIST_SESSION_KEY, JSON.stringify(session));
+    } else {
+      void removeSessionItem(PERSIST_SESSION_KEY);
     }
   }, []);
 
@@ -190,7 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let session = data?.session ?? null;
       if (!session) {
         // 兜底恢复：Supabase 默认存储在 Capacitor 下重启后可能读不到，用自有 key 救回登录态
-        const raw = localStorage.getItem(PERSIST_SESSION_KEY);
+        const raw = await getSessionItem(PERSIST_SESSION_KEY);
         if (raw) {
           try {
             const saved = JSON.parse(raw) as Session & { expires_at?: number };
@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               }
             } else {
               console.log("[auth] 本地登录态已过期，需重新登录");
-              localStorage.removeItem(PERSIST_SESSION_KEY);
+              await removeSessionItem(PERSIST_SESSION_KEY);
             }
           } catch (parseError: unknown) {
             console.warn("[auth] 解析本地登录态失败", parseError);
@@ -239,27 +239,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       if (_event === "SIGNED_OUT") {
-        // 非主动登出（如假 refresh_token 刷新失败触发的 SIGNED_OUT）：
+        // 非主动登出（如假 refresh_token 刷新失败触发的 SIGNED_OUT）:
         // 若本地兜底登录态仍有效，则忽略这次登出、用兜底态重建会话，避免被弹回登录页。
         // 真实 logout() 会先清掉 PERSIST_SESSION_KEY，所以不会误恢复。
-        const raw = (() => {
-          try { return localStorage.getItem(PERSIST_SESSION_KEY); } catch { return null; }
+        void (async () => {
+          const raw = await getSessionItem(PERSIST_SESSION_KEY);
+          if (raw) {
+            try {
+              const saved = JSON.parse(raw) as { session?: { access_token: string; refresh_token: string; expires_at?: number } };
+              const exp = saved.session?.expires_at ?? 0;
+              const nowSec = Math.floor(Date.now() / 1000);
+              if (saved.session && (exp === 0 || exp > nowSec)) {
+                console.warn("[auth] 忽略非主动 SIGNED_OUT，用本地兜底态恢复登录");
+                void sb.auth.setSession({
+                  access_token: saved.session.access_token,
+                  refresh_token: saved.session.refresh_token,
+                });
+                return;
+              }
+            } catch { /* ignore */ }
+          }
+          applySession(session);
         })();
-        if (raw) {
-          try {
-            const saved = JSON.parse(raw) as { session?: { access_token: string; refresh_token: string; expires_at?: number } };
-            const exp = saved.session?.expires_at ?? 0;
-            const nowSec = Math.floor(Date.now() / 1000);
-            if (saved.session && (exp === 0 || exp > nowSec)) {
-              console.warn("[auth] 忽略非主动 SIGNED_OUT，用本地兜底态恢复登录");
-              void sb.auth.setSession({
-                access_token: saved.session.access_token,
-                refresh_token: saved.session.refresh_token,
-              });
-              return;
-            }
-          } catch { /* ignore */ }
-        }
+        return;
       }
       applySession(session);
     });
@@ -351,6 +353,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (error) return { ok: false, error: await getFunctionErrorMessage(error, "密码设置失败") };
       if (!data?.ok) return { ok: false, error: data?.error || "密码设置失败" };
+      // 服务端已更新 app_metadata.password_set，立即拉取最新用户元数据并刷新上下文，
+      // 避免「强制设密码守卫」再次把用户踢回设密码页。
+      try {
+        await sb.auth.getUser();
+        const { data: sessionData } = await sb.auth.getSession();
+        applySession(sessionData.session);
+      } catch (refreshErr: unknown) {
+        console.warn("[auth] 设密后刷新用户信息失败", refreshErr);
+      }
       return { ok: true };
     } catch (error: unknown) {
       return { ok: false, error: await getFunctionErrorMessage(error, "密码设置失败") };
@@ -405,7 +416,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     try {
       localStorage.removeItem(AUTH_CACHE_KEY);
-      localStorage.removeItem(PERSIST_SESSION_KEY);
+      await removeSessionItem(PERSIST_SESSION_KEY);
     } catch (error: unknown) {
       console.warn("[auth] 清理本地登录缓存失败", error);
     }

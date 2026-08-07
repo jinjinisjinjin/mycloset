@@ -17,6 +17,7 @@
     "@capacitor/android": "^8.4.2",
     "@capacitor/cli": "^8.4.2",
     "@capacitor/core": "^8.4.2",
+    "@capacitor/preferences": "^8.0.1",
     "@hookform/resolvers": "^3.10.0",
     "@imgly/background-removal": "1.7.0",
     "@radix-ui/react-accordion": "^1.2.11",

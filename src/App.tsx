@@ -2,10 +2,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, lazy, Suspense } from "react";
 import { AppProvider } from "@/contexts/AppContext";
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { cleanProfilesOnStartup, setQuotaToastHandler } from "@/lib/storageGuard";
 import { toast } from "@/hooks/use-toast";
 import BottomNav from "@/components/BottomNav";
@@ -38,6 +38,26 @@ const PageLoading = () => (
   </div>
 );
 
+// 全局强制设密码守卫：只要已登录且 app_metadata.password_set !== true，
+// 无论之前从哪个入口进入，都会被带到设密码页（register/reset 模式不可跳过）。
+const PasswordSetupGuard = () => {
+  const { user, session, loading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user || !session) return;
+    const passwordSet = session.user?.app_metadata?.password_set === true;
+    if (!passwordSet && location.pathname !== "/set-password") {
+      const mode = location.pathname === "/login" ? "register" : "register";
+      navigate("/set-password", { state: { mode }, replace: true });
+    }
+  }, [loading, user, session, location.pathname, navigate]);
+
+  return null;
+};
+
 const AppContent = () => {
   // 启动时：清理 localStorage 中的 base64 头像 + 注册 quota toast
   useEffect(() => {
@@ -56,6 +76,7 @@ const AppContent = () => {
     <ScrollRestoration />
     <ErrorBoundary>
       <Suspense fallback={<PageLoading />}>
+        <PasswordSetupGuard />
         <Routes>
           <Route path="/" element={<WelcomePage />} />
           <Route path="/login" element={<LoginPage />} />
