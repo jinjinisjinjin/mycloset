@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, X, ChevronDown, User, Plus } from "lucide-react";
+import { ChevronLeft, X, ChevronDown, User } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone, loadSavedAccounts, removeAccount, type SavedAccount } from "@/lib/supabase";
@@ -32,7 +32,6 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const [verifying, setVerifying] = useState(false);
   const [agreed, setAgreed] = useState(() => agreementAccepted || Boolean((location.state as { agreementAccepted?: boolean } | null)?.agreementAccepted));
   const [rememberAccount, setRememberAccount] = useState(false);
-  const [useOtherPhone, setUseOtherPhone] = useState(false);
   const [error, setError] = useState("");
   const [hint, setHint] = useState(""); // 中性提示（非错误），如「已存在有效验证码，请输入」
   const [wechatLoading, setWechatLoading] = useState(false);
@@ -67,8 +66,6 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     if (accounts.length > 0) {
       setPhone(accounts[0].phone.replace(/^\+86/, ""));
       setRememberAccount(true);
-    } else {
-      setUseOtherPhone(true);
     }
   }, []);
 
@@ -110,7 +107,6 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setError("");
     setHint("");
     setShowAccountDropdown(false);
-    setUseOtherPhone(false);
     setRememberAccount(true);
   };
 
@@ -142,16 +138,15 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     removeAccount(savedPhone);
     const remaining = loadSavedAccounts();
     setSavedAccounts(remaining);
-    if (savedPhone.replace(/^\+86/, "") === phone) {
-      if (remaining.length > 0) setPhone(remaining[0].phone.replace(/^\+86/, ""));
-      else {
-        setPhone("");
-        setUseOtherPhone(true);
-        setRememberAccount(false);
+      if (savedPhone.replace(/^\+86/, "") === phone) {
+        if (remaining.length > 0) setPhone(remaining[0].phone.replace(/^\+86/, ""));
+        else {
+          setPhone("");
+          setRememberAccount(false);
+        }
       }
-    }
-    setHint("");
-  };
+      setHint("");
+    };
 
   const handleSendCode = async () => {
     const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -383,25 +378,27 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
 
           <div className="px-3 pb-3">
             {/* 已保存账号下拉 / 手机号输入 */}
-            {savedAccounts.length > 0 && !useOtherPhone && !codeSent && codeMode === "sms" ? (
+            {savedAccounts.length > 0 && !codeSent && codeMode === "sms" ? (
               <div className="relative mb-3" ref={dropdownRef}>
-                <div
-                  className="flex items-center rounded-xl bg-neutral-50 px-4 py-3 border border-neutral-100 cursor-pointer"
-                  onClick={() => setShowAccountDropdown((v) => !v)}
-                >
-                  <span className="text-sm text-muted-foreground w-12">+86</span>
-                  <input
-                    type="tel"
-                    value={phone ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : ""}
-                    readOnly
-                    aria-label="最近登录手机号"
-                    className="flex-1 text-sm text-foreground outline-none bg-transparent cursor-pointer pointer-events-none"
-                  />
-                  {showAccountDropdown ? (
-                    <ChevronDown size={16} className="text-muted-foreground rotate-180 transition-transform" />
-                  ) : (
-                    <ChevronDown size={16} className="text-muted-foreground transition-transform" />
-                  )}
+                <div className="rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden">
+                  <div className="flex items-center px-4">
+                    <span className="text-sm text-muted-foreground w-12">+86</span>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={handlePhoneChange}
+                      placeholder="请输入手机号"
+                      className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAccountDropdown((v) => !v)}
+                      className="ml-2 shrink-0 p-1"
+                    >
+                      <ChevronDown size={16} className={`text-muted-foreground transition-transform ${showAccountDropdown ? "rotate-180" : ""}`} />
+                    </button>
+                  </div>
                 </div>
 
                 {showAccountDropdown && (
@@ -425,20 +422,6 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                         </button>
                       </div>
                     ))}
-                    <div
-                      className="flex items-center gap-3 px-4 py-3 border-t border-neutral-100 hover:bg-neutral-50 transition-colors cursor-pointer"
-                      onClick={() => {
-                        setShowAccountDropdown(false);
-                        setPhone("");
-                        setUseOtherPhone(true);
-                        setRememberAccount(false);
-                      }}
-                    >
-                      <div className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0">
-                        <Plus size={16} className="text-muted-foreground" />
-                      </div>
-                      <span className="text-sm text-muted-foreground">输入其他手机号</span>
-                    </div>
                   </div>
                 )}
               </div>
