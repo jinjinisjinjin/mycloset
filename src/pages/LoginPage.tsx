@@ -192,6 +192,10 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
 
   const handleVerify = async () => {
     if (!code) return;
+    if (!agreed) {
+      setError("请先同意用户协议和隐私政策");
+      return;
+    }
     setError("");
     setVerifying(true);
     const result = authMode === "phone"
@@ -261,7 +265,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const identityValid = authMode === "phone" ? /^1[3-9]\d{9}$/.test(phone) : emailValid;
-  const canSubmit = identityValid && code.length === 6 && agreed;
+  const canSubmit = identityValid && code.length === 6;
 
   // 一键登录卡片：记住账号、登录态仍有效、且处于手机号模式（非「忘记密码」流程）时才展示
   const oneClickVisible = remembered.valid && useOneClick && !resetPasswordMode && authMode === "phone";
@@ -316,6 +320,23 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         <p className="text-xs text-muted-foreground">{resetPasswordMode ? "验证手机号身份，重设你的登录密码" : "登录后同步你的专属衣橱"}</p>
       </div>
 
+      {/* Agreement：放在登录卡片上方，确保用户填写时能看到 */}
+      <div className="flex items-center gap-2 mb-4 px-1">
+        <input
+          id="login-agreement"
+          type="checkbox"
+          checked={agreed}
+          onChange={(e) => setAgreed(e.target.checked)}
+          className="w-4 h-4 accent-primary rounded"
+        />
+        <span className="text-xs text-muted-foreground">
+          <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
+          <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
+          和
+          <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
+        </span>
+      </div>
+
       {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示 */}
       {oneClickVisible && (
         <div className="mb-4 rounded-2xl bg-white shadow-sm px-4 py-4 flex flex-col items-center gap-2.5">
@@ -328,9 +349,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           </div>
           <button
             onClick={handleOneClickLogin}
-            disabled={!agreed || quickLogging}
+            disabled={quickLogging}
             className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
-              agreed && !quickLogging ? "bg-primary text-white hover:bg-primary/90" : "bg-neutral-200 text-muted-foreground"
+              !quickLogging ? "bg-primary text-white hover:bg-primary/90" : "bg-neutral-200 text-muted-foreground"
             }`}
           >
             {quickLogging ? "登录中..." : "一键登录"}
@@ -552,9 +573,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
             ) : (
               <button
                 onClick={handlePasswordLogin}
-                disabled={!identityValid || !agreed || !pwd || verifying}
+                disabled={!identityValid || !pwd || verifying}
                 className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
-                  identityValid && agreed && pwd && !verifying
+                  identityValid && pwd && !verifying
                     ? "bg-primary text-white hover:bg-primary/90"
                     : "bg-neutral-200 text-muted-foreground"
                 }`}
@@ -619,35 +640,18 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
         <button
           onClick={handleWechatLogin}
-          disabled={!agreed || wechatLoading}
+          disabled={wechatLoading}
           className={`w-full h-11 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-            agreed && !wechatLoading
+            !wechatLoading
               ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
               : "bg-neutral-200 text-muted-foreground"
           }`}
         >
-          {wechatLoading ? "跳转中..." : (<><span className={agreed && !wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
+          {wechatLoading ? "跳转中..." : (<><span className={!wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
         </button>
       </div>
 
-      {/* Agreement */}
-      <div className="flex items-center gap-2 mb-4">
-        <input
-          id="login-agreement"
-          type="checkbox"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          className="w-4 h-4 accent-primary rounded"
-        />
-        <span className="text-xs text-muted-foreground">
-          <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
-          <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
-          和
-          <button onClick={() => navigate("/privacy")} className="text-primary mx-0.5">《隐私政策》</button>
-        </span>
-      </div>
-
-      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(260px,80vw)] pt-6 opacity-80 pointer-events-none select-none" />
+      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(280px,85vw)] pt-8 opacity-80 pointer-events-none select-none" />
       <img src="/wardrobe-rabbit.png" alt="" className="absolute right-5 top-5 w-16 opacity-75 pointer-events-none select-none" />
     </div>
   );
