@@ -46,13 +46,36 @@ serve(async (req) => {
       });
     }
 
-    const { password } = await req.json();
+    const { password, oldPassword } = await req.json();
     const pwErr = validatePassword(password);
     if (pwErr) {
       return new Response(JSON.stringify({ ok: false, error: pwErr }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // 修改密码（manage 模式）必须校验原密码：用 anon key 以「手机号 + 原密码」登录，
+    // 登录成功即说明原密码正确；失败则拒绝修改，避免他人拿到已解锁手机直接改密码。
+    if (oldPassword) {
+      const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
+      const phone = userData.user.phone;
+      if (!anonKey || !phone) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "服务配置异常，请稍后重试" }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+      const anonClient = createClient(supabaseUrl, anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { error: signInErr } = await anonClient.auth.signInWithPassword({ phone, password: oldPassword });
+      if (signInErr) {
+        return new Response(
+          JSON.stringify({ ok: false, error: "原密码错误" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
     }
 
     const { error: updateErr } = await supabase.auth.admin.updateUserById(userData.user.id, {

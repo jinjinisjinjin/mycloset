@@ -137,7 +137,7 @@ interface AuthContextValue extends AuthState {
   login: (phone: string) => Promise<AuthResult>;
   verify: (phone: string, code: string, rememberAccount?: boolean) => Promise<AuthResult>;
   loginWithPassword: (phone: string, password: string) => Promise<AuthResult>;
-  setPassword: (newPassword: string) => Promise<AuthResult>;
+  setPassword: (newPassword: string, oldPassword?: string) => Promise<AuthResult>;
   sendEmailCode: (email: string) => Promise<AuthResult>;
   verifyEmailCode: (email: string, code: string) => Promise<AuthResult>;
   loginWithWechat: () => Promise<AuthResult>;
@@ -346,10 +346,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // 设置/修改密码（已登录用户调用 set-password 函数，服务端用 admin 更新）
-  const setPassword = async (newPassword: string): Promise<AuthResult> => {
+  const setPassword = async (newPassword: string, oldPassword?: string): Promise<AuthResult> => {
     try {
       const { data, error } = await sb.functions.invoke<{ ok: boolean; error?: string }>("set-password", {
-        body: { password: newPassword },
+        body: oldPassword ? { password: newPassword, oldPassword } : { password: newPassword },
       });
       if (error) return { ok: false, error: await getFunctionErrorMessage(error, "密码设置失败") };
       if (!data?.ok) return { ok: false, error: data?.error || "密码设置失败" };
