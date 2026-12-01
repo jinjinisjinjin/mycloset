@@ -1,6 +1,7 @@
 # Sensitive files
 .workbuddy/
 HANDOFF_SMS_BUG.md
+HANDOFF_2026-12-01.md
 
 # Local secrets (never commit)
 .env
