@@ -9,6 +9,7 @@ import WechatIcon from "@/components/WechatIcon";
 
 // 邮箱登录暂不对用户开放；保留实现，后续配置正式 SMTP 后可快速恢复。
 const EMAIL_LOGIN_ENABLED = false;
+const SMS_SIGNATURE = "谢雪云加气砖经营部";
 
 interface LoginPageProps {
   agreementAccepted?: boolean;
@@ -178,7 +179,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         setHint("验证码已发送，请输入短信中的 6 位验证码（15 分钟内有效）");
         setError("");
       } else {
-        toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱", duration: 1000 });
+        toast({ title: authMode === "phone" ? `验证码已发送，请查收【${SMS_SIGNATURE}】短信` : "验证码已发送，请查收邮箱", duration: 1000 });
       }
     } else {
       setError(result.error || "发送失败，请重试");
@@ -355,6 +356,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                       value={phone}
                       onChange={handlePhoneChange}
                       placeholder="请输入手机号"
+                      aria-describedby={codeMode === "sms" ? "sms-sender-note" : undefined}
                       className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
                       autoFocus
                     />
@@ -405,6 +407,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                     value={phone}
                     onChange={handlePhoneChange}
                     placeholder="请输入手机号"
+                    aria-describedby={codeMode === "sms" ? "sms-sender-note" : undefined}
                     readOnly={codeSent}
                     onClick={() => {
                       if (codeSent) {
@@ -455,6 +458,14 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               </div>
             )}
 
+            {codeMode === "sms" && (
+              <p id="sms-sender-note" className="mb-3 rounded-xl bg-neutral-50 px-3 py-2.5 text-[11px] leading-5 text-neutral-500">
+                {codeSent ? "请查收签名为" : "验证码短信签名为"}
+                <span className="font-medium text-neutral-700">【{SMS_SIGNATURE}】</span>
+                {codeSent ? "的短信，用于“穿什么呀”账号验证。" : "，用于“穿什么呀”账号验证。"}
+              </p>
+            )}
+
             {/* 验证码输入 */}
             {codeSent && codeMode === "sms" && (
               <div className="rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden mb-3">
@@ -463,6 +474,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   placeholder="请输入短信验证码"
+                  aria-describedby="sms-sender-note"
                   className="w-full px-4 py-3 text-sm text-foreground outline-none bg-transparent"
                   autoFocus
                 />
