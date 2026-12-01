@@ -101,6 +101,8 @@ async function sendAliyunSms(
     Version: "2017-05-25",
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const signature = await signAliyun(params, accessKeySecret);
     params.Signature = signature;
@@ -109,16 +111,18 @@ async function sendAliyunSms(
       .map((k) => `${percentEncode(k)}=${percentEncode(params[k])}`)
       .join("&");
     const url = `https://dysmsapi.aliyuncs.com/?${query}`;
-    const resp = await fetch(url, { method: "GET" });
+    const resp = await fetch(url, { method: "GET", signal: controller.signal });
     const data = await resp.json();
-    if (data.Code !== "OK") {
+    if (!resp.ok || data.Code !== "OK") {
       console.error("Aliyun SendSms error:", data.Code, data.Message);
       return { ok: false, error: `短信发送失败（${data.Code}）` };
     }
     return { ok: true };
   } catch (e) {
     console.error("Aliyun SendSms request failed:", e);
-    return { ok: false, error: "短信网关请求异常" };
+    return { ok: false, error: "短信网关请求异常，请稍后重试" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -160,17 +164,18 @@ serve(async (req) => {
     }
 
     // 生成 6 位验证码
-    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const random = crypto.getRandomValues(new Uint32Array(1))[0];
+    const code = String(100000 + random % 900000);
     const codeHash = await sha256Hex(code);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
     // 存库（哈希存储）
-    const { error: insertError } = await supabase.from("sms_verification_codes").insert({
+    const { data: saved, error: insertError } = await supabase.from("sms_verification_codes").insert({
       phone: normalized,
       code_hash: codeHash,
       expires_at: expiresAt,
-    });
-    if (insertError) {
+    }).select("id").single();
+    if (insertError || !saved) {
       console.error("Insert sms code error:", insertError);
       return new Response(
         JSON.stringify({ ok: false, error: "系统繁忙，请稍后重试" }),
@@ -181,6 +186,9 @@ serve(async (req) => {
     // 调阿里云下发
     const sendResult = await sendAliyunSms(normalized, code);
     if (!sendResult.ok) {
+      // A failed dispatch must not block retries as an already-sent code.
+      const { error: cleanupError } = await supabase.from("sms_verification_codes").delete().eq("id", saved.id);
+      if (cleanupError) console.error("Failed SMS reservation cleanup:", cleanupError.message);
       return new Response(
         JSON.stringify({ ok: false, error: sendResult.error || "短信发送失败" }),
         { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
