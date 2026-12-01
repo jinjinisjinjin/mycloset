@@ -19,6 +19,7 @@
 import { Capacitor } from "@capacitor/core";
 import { preprocessImage, rotateImage, rotateTransparentImage } from "./imagePreprocess";
 import { removeWhiteBackground } from "./removeBg";
+import { removeCutoutSpecks } from "./cutoutCleanup";
 
 export interface ProcessResult {
   transparentUrl: string;
@@ -88,6 +89,24 @@ export async function processClothingImage(
           : "未能移除背景，请换用背景干净、与衣物反差明显的图片重试"
       );
     }
+  }
+
+  // Clean only tiny isolated remnants before cropping and manual mask repair.
+  // Keep the original source pixels available to the manual restore brush.
+  try {
+    const image = await loadImage(transparentUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    if (removeCutoutSpecks(pixels.data, canvas.width, canvas.height) > 0) {
+      context.putImageData(pixels, 0, 0);
+      transparentUrl = canvas.toDataURL("image/png");
+    }
+  } catch (error) {
+    console.warn("[processClothing] speck cleanup skipped", error);
   }
 
   // Step 3: bbox 紧凑裁剪
