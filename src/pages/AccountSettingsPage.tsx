@@ -45,8 +45,10 @@ export default function AccountSettingsPage() {
       return;
     }
     setShowDeleteDialog(false);
-    toast({ title: "账号已注销，所有数据已删除", duration: 1500 });
+    if (result.warning) window.alert(result.warning);
     navigate("/", { replace: true });
+    // 重建所有上下文，避免上一账号的内存资料残留。
+    window.location.reload();
   };
 
   return (
@@ -131,7 +133,7 @@ export default function AccountSettingsPage() {
 
       {/* ═══════ 注销账号确认弹窗 ═══════ */}
       {showDeleteDialog && (
-        <div className="fixed inset-0 z-[200] bg-black/30 flex items-center justify-center px-6" onClick={() => setShowDeleteDialog(false)}>
+        <div className="fixed inset-0 z-[200] bg-black/30 flex items-center justify-center px-6" onClick={() => { if (!deleting) setShowDeleteDialog(false); }}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-fade-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <AlertTriangle size={18} className="text-red-500" />

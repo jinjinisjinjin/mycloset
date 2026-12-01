@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,74 +7,155 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const bucket = "clothing-images";
+const pageSize = 100;
+const tables = [
+  "wardrobe", "outfits", "favorites", "clothing_items",
+  "custom_scenes", "custom_categories", "custom_materials",
+];
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), {
-      status,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return json({ ok: false, error: "请求方式不支持" }, 405);
 
   try {
-    // 该函数启用 JWT 校验：只有登录用户本人能注销。
     const authHeader = req.headers.get("authorization") || "";
-    const token = authHeader.replace(/^Bearer\s+/i, "");
+    const token = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1];
     if (!token) return json({ ok: false, error: "未登录，请先登录" }, 401);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, serviceKey, {
+    const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-
-    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-    if (userErr || !userData.user) {
+    // 身份只取自 Auth 验证结果，忽略请求体中的 uid/phone。
+    const { data, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !data.user) {
       return json({ ok: false, error: "登录态无效，请重新登录" }, 401);
     }
-    const user = userData.user;
-    const uid = user.id;
-    const phone = user.phone || null;
+    const user = data.user;
+    const phoneDigits = (user.phone || "").replace(/\D/g, "");
+    const barePhone = /^(?:86)?(1\d{10})$/.exec(phoneDigits)?.[1];
+    const phones = barePhone
+      ? [barePhone, `86${barePhone}`, `+86${barePhone}`]
+      : user.phone ? [user.phone] : [];
+    const profileIds = [...new Set([user.id, ...phones])];
 
-    // profiles.user_id 历史上有两种存法：auth.uid() 的字符串，或手机号。
-    // 两张表都要删，用 OR 覆盖两种格式。
-    const tables = ["wardrobe", "outfits", "favorites", "clothing_items"];
-    for (const table of tables) {
-      const { error } = await supabase.from(table).delete().eq("user_id", uid);
-      if (error) console.error(`[delete-account] delete ${table} failed:`, error.message);
-    }
-    if (uid) {
-      await supabase.from("profiles").delete().eq("user_id", uid);
-    }
-    if (phone) {
-      await supabase.from("profiles").delete().eq("user_id", phone);
-      await supabase.from("sms_verification_codes").delete().eq("phone", phone);
+    // 所有读取和文件清理先于行删除，失败后仍保留用于重试的图片引用。
+    const scopes = tables.map((table) => ({
+      table, ids: table === "clothing_items" ? profileIds : [user.id],
+    }));
+    scopes.push({ table: "profiles", ids: profileIds });
+    const existingScopes: typeof scopes = [];
+    const records: Record<string, unknown>[] = [];
+    const itemIds = new Set<string>();
+    for (const scope of scopes) {
+      let exists = true;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: rows, error } = await supabase.from(scope.table)
+          .select("*").in("user_id", scope.ids)
+          .order(["outfits", "favorites"].includes(scope.table) ? "date" : "id")
+          .range(offset, offset + pageSize - 1);
+        // 部分历史部署没有可选业务表。仅忽略明确的缺表错误。
+        if (error?.code === "42P01" || error?.code === "PGRST205") {
+          exists = false;
+          break;
+        }
+        if (error) throw new Error(`读取 ${scope.table} 失败: ${error.code}`);
+        for (const row of rows || []) {
+          records.push(row);
+          if (["wardrobe", "clothing_items"].includes(scope.table) &&
+              typeof row.id === "string" && /^[\w-]+$/.test(row.id)) {
+            itemIds.add(row.id);
+          }
+        }
+        if (!rows || rows.length < pageSize) break;
+      }
+      if (exists) existingScopes.push(scope);
     }
 
-    // 删除存储桶中该用户目录下的图片（路径前缀通常是 uid/ 或 phone/）
-    const prefixes = [uid, phone].filter(Boolean) as string[];
-    for (const prefix of prefixes) {
-      const { data: files } = await supabase.storage.from("clothing-images").list(prefix);
-      if (files && files.length) {
-        const paths = files.map((f) => `${prefix}/${f.name}`);
-        const { error: rmErr } = await supabase.storage.from("clothing-images").remove(paths);
-        if (rmErr) console.error("[delete-account] storage remove failed:", rmErr.message);
+    const storage = supabase.storage.from(bucket);
+    const paths = new Set<string>();
+    const prefix = `${supabaseUrl}/storage/v1/object/public/${bucket}/`;
+    // 兼容历史图片以单品 ID 存目录、AI 结果在根目录，以及头像目录。
+    function collectImages(value: unknown) {
+      if (typeof value === "string" && value.startsWith(prefix)) {
+        const path = decodeURIComponent(value.slice(prefix.length).split("?")[0]);
+        if (!path.includes("..") && !path.startsWith("/")) paths.add(path);
+      } else if (Array.isArray(value)) {
+        value.forEach(collectImages);
+      } else if (value && typeof value === "object") {
+        Object.values(value).forEach(collectImages);
+      }
+    }
+    records.forEach(collectImages);
+
+    async function listDirectory(directory: string) {
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: files, error } = await storage.list(directory, {
+          limit: pageSize, offset, sortBy: { column: "name", order: "asc" },
+        });
+        if (error) throw new Error(`读取图片目录失败: ${error.message}`);
+        for (const file of files || []) {
+          const path = `${directory}/${file.name}`;
+          if (file.id) paths.add(path);
+          else await listDirectory(path);
+        }
+        if (!files || files.length < pageSize) break;
+      }
+    }
+    for (const directory of new Set([...profileIds, ...itemIds])) {
+      await listDirectory(directory);
+    }
+    // uploadAvatar 使用 avatars/<profileId>.jpg。
+    for (const id of profileIds) paths.add(`avatars/${id}.jpg`);
+
+    const imagePaths = [...paths];
+    const unverifiedPaths: string[] = [];
+    for (let offset = 0; offset < imagePaths.length; offset += pageSize) {
+      const candidates = imagePaths.slice(offset, offset + pageSize);
+      // 数据行中可以填写第三方图片链接，不能仅凭链接删除其他用户的图片。
+      const { data: owned, error: ownershipError } = await supabase.rpc("account_owned_media_paths", {
+        account_id: user.id, candidate_paths: candidates,
+      });
+      if (ownershipError) throw new Error(`核实图片归属失败: ${ownershipError.code}`);
+      const media = (owned || []) as { name: string; owned: boolean }[];
+      const ownedPaths = media.filter((file) => file.owned).map((file) => file.name);
+      unverifiedPaths.push(...media.filter((file) => !file.owned).map((file) => file.name));
+      if (ownedPaths.length) {
+        const { error } = await storage.remove(ownedPaths);
+        if (error) throw new Error(`删除图片失败: ${error.message}`);
       }
     }
 
-    // 最后删除 auth.users 本体（service_role 才有权限）
-    const { error: delUserErr } = await supabase.auth.admin.deleteUser(uid);
-    if (delUserErr) {
-      console.error("[delete-account] delete auth user failed:", delUserErr.message);
-      return json({ ok: false, error: "账号删除失败，请稍后重试" }, 500);
+    if (unverifiedPaths.length) {
+      const { error } = await supabase.from("account_deletion_media_reviews").upsert({
+        account_id: user.id, storage_paths: unverifiedPaths,
+      });
+      if (error) throw new Error(`保存历史图片清理请求失败: ${error.code}`);
     }
 
-    return json({ ok: true });
+    for (const scope of existingScopes) {
+      const { error } = await supabase.from(scope.table).delete().in("user_id", scope.ids);
+      if (error) throw new Error(`删除 ${scope.table} 失败: ${error.code}`);
+    }
+    if (phones.length) {
+      const { error } = await supabase.from("sms_verification_codes").delete().in("phone", phones);
+      if (error) throw new Error(`删除验证码失败: ${error.code}`);
+    }
+    const { error: deleteError } = await supabase.auth.admin.deleteUser(user.id);
+    if (deleteError) throw new Error(`删除账号失败: ${deleteError.message}`);
+    return json({
+      ok: true,
+      warning: unverifiedPaths.length
+        ? `账号已注销，部分历史图片已登记人工核实清理。请联系 what2wear@163.com，提供请求号 ${user.id}。`
+        : undefined,
+    });
   } catch (error) {
-    console.error("[delete-account] unexpected error:", error);
-    return json({ ok: false, error: "服务异常，请稍后重试" }, 500);
+    console.error("[delete-account]", error instanceof Error ? error.message : "unknown error");
+    return json({ ok: false, error: "注销未完成，请重试；如仍失败请联系 what2wear@163.com" }, 500);
   }
 });

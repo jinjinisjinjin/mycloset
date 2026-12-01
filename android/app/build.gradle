@@ -16,8 +16,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Credentials are supplied locally and never included in source control.
+    def releaseStore = providers.environmentVariable('MYCLOSET_KEYSTORE_PATH').orNull
+    def releaseStorePassword = providers.environmentVariable('MYCLOSET_STORE_PASSWORD').orNull
+    def releaseAlias = providers.environmentVariable('MYCLOSET_KEY_ALIAS').orNull
+    def releaseKeyPassword = providers.environmentVariable('MYCLOSET_KEY_PASSWORD').orNull
+    def hasReleaseSigning = [releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword].every { it }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStore)
+                storePassword releaseStorePassword
+                keyAlias releaseAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -51,4 +69,14 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+
+gradle.taskGraph.whenReady { graph ->
+    def buildingRelease = graph.allTasks.any {
+        it.project == project && it.name in ['packageRelease', 'signReleaseBundle']
+    }
+    if (buildingRelease && !android.signingConfigs.release.storeFile) {
+        throw new GradleException('Release signing requires MYCLOSET_KEYSTORE_PATH, MYCLOSET_STORE_PASSWORD, MYCLOSET_KEY_ALIAS and MYCLOSET_KEY_PASSWORD.')
+    }
 }

@@ -22,6 +22,7 @@ const PERSIST_SESSION_KEY = "sk_auth_session";
 
 interface AuthResult {
   ok: boolean;
+  warning?: string;
   error?: string;
   alreadySent?: boolean; // 服务端已有有效验证码（软成功）：前端应显示输入框而非报错
   isNewUser?: boolean; // 短信验证后该手机号是否为新注册用户（决定注册后是否强制设密码）
@@ -533,26 +534,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 注销账号：先删除云端账号与数据（需有效登录态），成功后清空本机全部数据。
   const deleteAccount = async (): Promise<AuthResult> => {
+    let serverWarning: string | undefined;
     try {
-      const { data, error } = await sb.functions.invoke<{ ok: boolean; error?: string }>("delete-account", {
+      const { data, error } = await sb.functions.invoke<{ ok: boolean; error?: string; warning?: string }>("delete-account", {
         body: {},
       });
       if (error) return { ok: false, error: await getFunctionErrorMessage(error, "账号注销失败") };
       if (!data?.ok) return { ok: false, error: data?.error || "账号注销失败" };
+      serverWarning = data.warning;
     } catch (error: unknown) {
       return { ok: false, error: await getFunctionErrorMessage(error, "账号注销失败") };
     }
 
     // 云端删除成功 → 清空本机业务数据、登录态，回到未登录状态。
     setActiveProfileId("default");
-    await clearAllLocalAccountData();
+    const localCleared = await clearAllLocalAccountData();
     try {
       await sb.auth.signOut();
     } catch (signOutErr: unknown) {
       console.warn("[auth] 注销后 signOut 异常（本地已清）", getAuthErrorMessage(signOutErr, "未知错误"));
     }
     setState({ user: null, session: null, loading: false, phone: null });
-    return { ok: true };
+    return {
+      ok: true,
+      warning: localCleared ? serverWarning : "账号已注销，部分本机缓存未能清理，请在手机系统设置中清除本应用的数据。",
+    };
   };
 
   return (

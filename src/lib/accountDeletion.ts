@@ -7,7 +7,8 @@ import { Capacitor } from "@capacitor/core";
 import { clearAllImageCache } from "./imageCache";
 
 /** 清掉本机所有业务数据（localStorage + Capacitor Preferences + IndexedDB 图片缓存） */
-export async function clearAllLocalAccountData(): Promise<void> {
+export async function clearAllLocalAccountData(): Promise<boolean> {
+  let cleared = true;
   // 1) localStorage：业务数据键统一以 sk_ 开头；另外清掉几个独立的标记键。
   try {
     const extraKeys = [
@@ -19,10 +20,11 @@ export async function clearAllLocalAccountData(): Promise<void> {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
-      if (key.startsWith("sk_") || extraKeys.includes(key)) toRemove.push(key);
+      if (key.startsWith("sk_") || /^sb-.+-auth-token(?:-code-verifier)?$/.test(key) || extraKeys.includes(key)) toRemove.push(key);
     }
     toRemove.forEach((key) => localStorage.removeItem(key));
   } catch (error) {
+    cleared = false;
     console.warn("[accountDeletion] 清理 localStorage 失败", error);
   }
 
@@ -35,6 +37,7 @@ export async function clearAllLocalAccountData(): Promise<void> {
       }
     }
   } catch (error) {
+    cleared = false;
     console.warn("[accountDeletion] 清理 Preferences 失败", error);
   }
 
@@ -42,6 +45,8 @@ export async function clearAllLocalAccountData(): Promise<void> {
   try {
     await clearAllImageCache();
   } catch (error) {
+    cleared = false;
     console.warn("[accountDeletion] 清理图片缓存失败", error);
   }
+  return cleared;
 }

@@ -14,3 +14,9 @@ android/.idea/
 supabase/.temp/
 *.tsbuildinfo
 vite.config.ts.timestamp-*.mjs
+
+# Local Android release signing credentials
+*.keystore
+*.jks
+android/keystore.properties
+.env.signing
