@@ -115,7 +115,12 @@ async function sendAliyunSms(
     const data = await resp.json();
     if (!resp.ok || data.Code !== "OK") {
       console.error("Aliyun SendSms error:", data.Code, data.Message);
-      return { ok: false, error: `短信发送失败（${data.Code}）` };
+      const error = data.Code === "isv.AMOUNT_NOT_ENOUGH"
+        ? "短信服务暂不可用，请稍后重试，或使用密码登录"
+        : data.Code === "isv.BUSINESS_LIMIT_CONTROL"
+          ? "验证码请求过于频繁，请稍后再试"
+          : `短信发送失败（${data.Code}）`;
+      return { ok: false, error };
     }
     return { ok: true };
   } catch (e) {

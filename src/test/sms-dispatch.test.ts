@@ -45,3 +45,11 @@ it("does not dispatch again while an existing code is valid", async () => {
   expect((await response.json()).alreadySent).toBe(true);
   expect(provider).not.toHaveBeenCalled();
 });
+
+it("shows a user-facing service message for provider balance failure", async () => {
+  const { response, removed } = await handlerFor("isv.AMOUNT_NOT_ENOUGH");
+  const result = await response.json();
+  expect(result.error).toBe("短信服务暂不可用，请稍后重试，或使用密码登录");
+  expect(result.error).not.toContain("AMOUNT_NOT_ENOUGH");
+  expect(removed).toHaveBeenCalledWith("id", "new-reservation");
+});
