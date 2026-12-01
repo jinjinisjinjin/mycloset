@@ -1,9 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { saveSettings } from "@/lib/store";
+import { saveSettings, saveWardrobe, type ClothingItem } from "@/lib/store";
 import { setCloudSyncEnabled } from "@/lib/syncPreference";
+const database = vi.hoisted(() => ({ from: vi.fn() }));
 const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
-vi.mock("@/lib/supabase", () => ({ sb: { auth } }));
-import { syncDelete } from "@/lib/sync";
+vi.mock("@/lib/supabase", () => ({ sb: { auth, from: database.from } }));
+import { syncDelete, syncLoad } from "@/lib/sync";
 
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 it("retains a deletion made with sync disabled and removes its pending upload", async () => {
@@ -24,4 +25,22 @@ it("retains the deletion in its original account if the account changes while ob
   await syncDelete("deleted-item");
   expect(JSON.parse(localStorage.getItem("sk_deleted_ids_account-a")!)).toEqual(["deleted-item"]);
   expect(localStorage.getItem("sk_deleted_ids_account-b")).toBeNull();
+});
+
+it("retains an old local wardrobe when its first cloud response is empty", async () => {
+  saveSettings({ priceVisible: true, activeProfileId: "account-a" });
+  const original = { id: "legacy-item", category: "上衣", tags: [], price: 0, tempRange: [10, 25], addedAt: "2026-12-01" } as ClothingItem;
+  saveWardrobe([original]);
+  auth.getSession.mockResolvedValue({ data: { session: { user: { id: "account-a" } } } });
+  database.from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) });
+  expect(await syncLoad()).toEqual([original]);
+  expect(JSON.parse(localStorage.getItem("sk_pending_wardrobe_account-a")!)).toEqual([original.id]);
+});
+it("reflects cloud-side deletion once an established wardrobe has no local changes", async () => {
+  saveSettings({ priceVisible: true, activeProfileId: "account-a" });
+  saveWardrobe([{ id: "previously-synced" } as ClothingItem]);
+  localStorage.setItem("sk_wardrobe_sync_initialized_account-a", "true");
+  auth.getSession.mockResolvedValue({ data: { session: { user: { id: "account-a" } } } });
+  database.from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) }) });
+  expect(await syncLoad()).toEqual([]);
 });

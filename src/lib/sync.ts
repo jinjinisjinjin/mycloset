@@ -65,6 +65,23 @@ function pendingKey(scope = syncScope()): string {
   return `sk_pending_wardrobe_${scope}`;
 }
 
+/** Preserve pre-sync local wardrobes on the first launch of the new sync protocol. */
+export function initializeWardrobeSync(): void {
+  if (!isCloudSyncEnabled()) return;
+  const scope = syncScope();
+  const initialized = `sk_wardrobe_sync_initialized_${scope}`;
+  if (localStorage.getItem(initialized) === "true") return;
+  const pending = new Set<string>(JSON.parse(localStorage.getItem(pendingKey(scope)) || "[]"));
+  const tombs = getTombs(scope);
+  for (const item of loadWardrobe()) {
+    if (!tombs.has(item.id)) pending.add(item.id);
+  }
+  if (pending.size && !safeSetItem(pendingKey(scope), JSON.stringify([...pending]))) {
+    throw new Error("旧版本机衣橱尚未能完成同步准备，已保留原数据");
+  }
+  if (!safeSetItem(initialized, "true")) throw new Error("同步状态尚未保存，已保留本机衣橱");
+}
+
 async function cloudItemId(id: string, userId: string): Promise<string> {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}/${id}`));
@@ -105,6 +122,7 @@ export async function syncInsert(item: ClothingItem): Promise<string | null> {
     const { error } = await sb.from("clothing_items").upsert(body, { onConflict: "id" });
     if (error) throw error;
     if (scope === syncScope()) {
+      safeSetItem(`sk_wardrobe_revision_${scope}`, crypto.randomUUID());
       const current = loadWardrobe();
       const latest = current.find((entry) => entry.id === item.id);
       if (latest && JSON.stringify(latest) === JSON.stringify(item)) {
@@ -152,14 +170,15 @@ export async function syncDelete(id: string): Promise<void> {
  *
  * 返回值约定：
  * - null  = 未登录或出错 → 调用方不应覆盖本地
- * - 空数组 = 登录但云端为空 → 也不覆盖本地（本地可能有未上传的数据）
- * - 非空数组 = 登录且有云端数据 → 覆盖本地
+ * - 返回云端记录与本机待同步修改合并后的快照；旧版本机数据先登记待同步。
+ * - 已建立同步基线且没有待同步修改时，允许空云列表反映其他设备的删除。
  */
 export async function syncLoad(): Promise<ClothingItem[] | null> {
   const userId = await currentUserId();
   if (!userId) return null;
   try {
     const scope = syncScope();
+    initializeWardrobeSync();
     const revision = localStorage.getItem(`sk_wardrobe_revision_${scope}`);
     const rows: ClothingItemRow[] = [];
     for (let offset = 0; ; offset += 500) {

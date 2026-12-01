@@ -14,7 +14,7 @@ import {
   getCachedBlob,
   LOCAL_PREFIX,
 } from "@/lib/imageCache";
-import { syncInsert, syncLoad, flushWardrobeDeletes } from "@/lib/sync";
+import { syncInsert, syncLoad, flushWardrobeDeletes, initializeWardrobeSync } from "@/lib/sync";
 
 // ── 图片存储 ──
 const BUCKET = "clothing-images";
@@ -278,6 +278,21 @@ function recordSyncKey(kind: string, scope = syncScope()): string {
   return `sk_pending_${kind}_${scope}`;
 }
 
+function initializeRecordSync(kind: "outfits" | "favorites"): void {
+  if (!isCloudSyncEnabled()) return;
+  const scope = syncScope();
+  const initialized = `sk_records_sync_initialized_${kind}_${scope}`;
+  if (localStorage.getItem(initialized) === "true") return;
+  const records = kind === "outfits" ? loadOutfits() : loadFavorites();
+  const key = recordSyncKey(kind, scope);
+  if (records.length && localStorage.getItem(key) === null) {
+    const version = crypto.randomUUID();
+    if (!safeSetItem(key, JSON.stringify({ version, deleted: [] }))) throw new Error("本机历史记录尚未完成同步准备，已保留原数据");
+    safeSetItem(`sk_records_revision_${kind}_${scope}`, version);
+  }
+  if (!safeSetItem(initialized, "true")) throw new Error("同步状态尚未保存，已保留本机历史记录");
+}
+
 export function hasPendingRecords(kind: string): boolean {
   return localStorage.getItem(recordSyncKey(kind)) !== null;
 }
@@ -356,6 +371,7 @@ export async function saveOutfits(records: OutfitRecord[]): Promise<void> {
 }
 
 export async function getOutfits(): Promise<OutfitRecord[]> {
+  initializeRecordSync("outfits");
   if (hasPendingRecords("outfits")) return loadOutfits();
   const scope = syncScope();
   const revision = localStorage.getItem(`sk_records_revision_outfits_${scope}`);
@@ -387,6 +403,7 @@ export async function saveFavorites(records: FavoriteRecord[]): Promise<void> {
 }
 
 export async function getFavorites(): Promise<FavoriteRecord[]> {
+  initializeRecordSync("favorites");
   if (hasPendingRecords("favorites")) return loadFavorites();
   const scope = syncScope();
   const revision = localStorage.getItem(`sk_records_revision_favorites_${scope}`);
@@ -434,6 +451,9 @@ export async function syncLocalToCloud(pendingOnly = false): Promise<{ success: 
   let success = 0;
   let failed = 0;
   if (!await uid()) return { success, failed };
+  initializeWardrobeSync();
+  initializeRecordSync("outfits");
+  initializeRecordSync("favorites");
   await flushWardrobeDeletes();
 
   const localOutfits = loadOutfits();
