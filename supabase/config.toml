@@ -1,19 +1,19 @@
 project_id = "reuwxtgthqnmjagmhrqa"
 
 [functions.generate-avatar]
-verify_jwt = false
+verify_jwt = true
 
 [functions.process-clothing-image]
-verify_jwt = false
+verify_jwt = true
 
 [functions.render-3d-clothing]
-verify_jwt = false
+verify_jwt = true
 
 [functions.segment-clothing-image]
 verify_jwt = true
 
 [functions.dress-digital-human]
-verify_jwt = false
+verify_jwt = true
 
 [functions.recommend-outfit]
 verify_jwt = true
