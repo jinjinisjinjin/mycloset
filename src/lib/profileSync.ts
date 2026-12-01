@@ -101,7 +101,7 @@ export async function fetchProfileFromCloud(profileUserId: string): Promise<User
     }
     if (!result) return null;
     const row = result as ProfileRow;
-    console.log("[profileSync] fetch 成功:", row.user_id, row.name);
+    console.log("[profileSync] fetch 成功");
     return {
       id: profileUserId, name: row.name || "自己", bio: row.bio || "",
       avatarUrl: row.avatar_url || "", gender: row.gender === "male" ? "male" : "female",
@@ -150,7 +150,7 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
       console.error("[profileSync] upsert 失败:", error.message, error.code, error.details, error);
       return false;
     }
-    console.log("[profileSync] upsert 成功, user_id:", p.id);
+    console.log("[profileSync] upsert 成功");
     return true;
   } catch (error: unknown) {
     console.error("[profileSync] upsert 异常:", errorMessage(error), error);
@@ -163,7 +163,7 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
 export async function loadProfileSynced(): Promise<UserProfile> {
   const pid = profileId();
   const revision = localStorage.getItem(`sk_profile_revision_${pid}`);
-  console.log("[profileSync] loadProfileSynced, activeProfileId:", pid);
+  console.log("[profileSync] loadProfileSynced");
   if (isProfilePending(pid)) return loadProfiles().find((profile) => profile.id === pid) || { id: pid, name: "自己" };
   if (pid !== "default" && (await isLoggedIn())) {
     const cloud = await fetchProfileFromCloud(pid);
@@ -183,7 +183,7 @@ export async function loadProfileSynced(): Promise<UserProfile> {
   if (local) return local;
   const recovered = loadBackup()?.find((profile) => profile.id === pid);
   if (recovered) {
-    console.warn("[profileSync] restoring profile from local backup:", pid);
+    console.warn("[profileSync] restoring profile from local backup");
     const next = [recovered, ...locals.filter((profile) => profile.id !== pid)];
     saveProfiles(next);
     return recovered;

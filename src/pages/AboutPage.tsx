@@ -27,11 +27,11 @@ export default function AboutPage() {
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">当前版本</span>
-          <span className="text-sm text-foreground float-right">v1.0.0</span>
+          <span className="text-sm text-foreground float-right">v1.0</span>
         </div>
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">开发者</span>
-          <span className="text-sm text-foreground float-right">tutu</span>
+          <span className="text-sm text-foreground float-right">jinjin</span>
         </div>
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">反馈邮箱</span>

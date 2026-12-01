@@ -88,7 +88,7 @@ function loadCache(): { current: WeatherResult; forecast: ForecastDay[] } | null
     if (!raw) return null;
     const entry = JSON.parse(raw);
     if (Date.now() - entry.ts < CACHE_TTL) return entry.data;
-  } catch {}
+  } catch { /* A corrupt cache is ignored; the live request below can recover. */ }
   return null;
 }
 
@@ -220,10 +220,10 @@ export async function tryRefreshCity(lat: number, lon: number, currentCity: stri
       // 如果精确名与兜底名不同，静默更新（如 "北京"→"北京市朝阳区"）
       return precise;
     }
-  } catch (e: any) {
+  } catch (e: unknown) {
     // AbortError 或网络错误 — 用 warn 而非 error
-    if (e?.name !== "AbortError") {
-      console.warn("[后台静默更新] 请求失败:", e?.message || e);
+    if (!(e instanceof Error && e.name === "AbortError")) {
+      console.warn("[后台静默更新] 请求失败:", e instanceof Error ? e.message : "网络异常");
     }
   }
   return null;

@@ -37,6 +37,13 @@ export default class ErrorBoundary extends Component<Props, State> {
     window.location.reload();
   };
 
+  handleGoHome = () => {
+    // Changing only the hash leaves this boundary's error state mounted.
+    // Reload the home route without clearing any account or wardrobe data.
+    window.location.hash = "#/";
+    window.location.reload();
+  };
+
   render() {
     if (this.state.hasError) {
       return (
@@ -54,7 +61,7 @@ export default class ErrorBoundary extends Component<Props, State> {
               重试
             </button>
             <button
-              onClick={() => (window.location.hash = "#/")}
+              onClick={this.handleGoHome}
               className="h-10 px-5 rounded-xl bg-neutral-100 text-sm font-medium text-muted-foreground hover:bg-neutral-200 transition-colors"
             >
               返回首页

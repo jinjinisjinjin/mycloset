@@ -63,12 +63,12 @@ export async function recommendOutfitLLM(
     },
   });
   if (error) {
-    throw new Error(error.message || "调用 recommend-outfit 失败");
+    throw new Error("智能推荐暂不可用，请稍后重试，也可手动搭配");
   }
   const res = (data ?? {}) as { ids?: string[]; reason?: string };
   const ids = Array.isArray(res.ids) ? res.ids : [];
   if (ids.length === 0) {
-    throw new Error("模型未返回可用单品");
+    throw new Error("暂时没有找到合适的搭配，请换个场景重试或手动搭配");
   }
   const byId = new Map(list.map((it) => [it.id, it]));
   const items = ids
@@ -76,7 +76,7 @@ export async function recommendOutfitLLM(
     .filter((it): it is ClothingItem => Boolean(it))
     .slice(0, 6);
   if (items.length === 0) {
-    throw new Error("模型返回的 id 与本地衣橱不匹配");
+    throw new Error("推荐中的衣物已发生变化，请重新推荐或手动搭配");
   }
   return { items, reason: res.reason ?? "" };
 }

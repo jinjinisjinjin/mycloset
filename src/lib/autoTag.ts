@@ -122,7 +122,7 @@ export async function autoTagImage(transparentDataUrl: string): Promise<AutoTags
     body: { image },
   });
   if (error) {
-    throw new Error(error.message || "调用 auto-tag-image 失败");
+    throw new Error("自动识别暂不可用，请手动填写分类和标签，或稍后重试");
   }
   const raw = (data as Record<string, unknown> | null)?.tags ?? data;
   return normalize(raw as Record<string, unknown> | null);

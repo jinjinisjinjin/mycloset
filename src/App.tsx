@@ -27,7 +27,7 @@ const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
 const SetPasswordPage = lazy(() => import("@/pages/SetPasswordPage"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
 const TermsPage = lazy(() => import("@/pages/TermsPage"));
-const AutoTagTestPage = lazy(() => import("@/pages/AutoTagTestPage"));
+const AutoTagTestPage = import.meta.env.DEV ? lazy(() => import("@/pages/AutoTagTestPage")) : null;
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -94,7 +94,7 @@ const AppContent = () => {
           <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
-          <Route path="/dev/auto-tag" element={<AutoTagTestPage />} />
+          {AutoTagTestPage && <Route path="/dev/auto-tag" element={<AutoTagTestPage />} />}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
@@ -117,13 +117,15 @@ const AccountContent = () => {
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <AuthProvider>
+      <ErrorBoundary>
+        <AuthProvider>
           <Toaster />
           <Sonner />
           <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <AccountContent />
           </HashRouter>
-      </AuthProvider>
+        </AuthProvider>
+      </ErrorBoundary>
     </TooltipProvider>
   </QueryClientProvider>
 );
