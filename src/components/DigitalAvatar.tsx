@@ -1,3 +1,4 @@
+import CachedImage from "@/components/CachedImage";
 import { User } from "lucide-react";
 
 interface DigitalAvatarProps {
@@ -15,7 +16,7 @@ export default function DigitalAvatar({ photoUrl, height, weight, size = "md" }:
     <div className="flex flex-col items-center gap-1">
       <div className={`${sizeMap[size]} rounded-2xl bg-background flex items-end justify-center overflow-hidden relative`}>
         {photoUrl ? (
-          <img src={photoUrl} alt="数字人形象" className="w-full h-full object-contain object-bottom" />
+          <CachedImage src={photoUrl} alt="数字人形象" className="w-full h-full object-contain object-bottom" />
         ) : (
           <div className="flex flex-col items-center gap-2 text-muted-foreground">
             <User size={iconSize[size]} strokeWidth={1} />

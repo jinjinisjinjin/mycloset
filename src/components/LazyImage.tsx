@@ -59,7 +59,7 @@ export default function LazyImage({
       if (objUrlRef.current) URL.revokeObjectURL(objUrlRef.current);
       objUrlRef.current = resolved.startsWith("blob:") ? resolved : null;
       setResolvedSrc(resolved.startsWith(LOCAL_PREFIX) ? "" : resolved);
-    });
+    }).catch(() => {});
     return () => {
       cancelled = true;
       if (objUrlRef.current) {

@@ -56,14 +56,14 @@ export default function WelcomePage() {
         {/* 微信登录 */}
         <button
           onClick={handleWechatLogin}
-          disabled={!agreed || wechatLoading}
+          disabled={true}
           className={`flex h-11 w-full items-center justify-center gap-2 rounded-2xl border text-sm font-medium transition-colors ${
             agreed && !wechatLoading
               ? "border-[#E1DED7] bg-[#ECECEA] text-[#4B4A46] hover:bg-[#E7E7E4]"
               : "border-[#E8E4DB] bg-[#F1EFEA] text-[#AAA69E] cursor-not-allowed"
           }`}
         >
-          {wechatLoading ? "跳转中..." : (<><span className={agreed ? "text-[#07A954]" : "text-[#AAA69E]"}><WechatIcon /></span>微信登录</>)}
+          {wechatLoading ? "跳转中..." : (<><span className={agreed ? "text-[#07A954]" : "text-[#AAA69E]"}><WechatIcon /></span>微信登录（审核中）</>)}
         </button>
 
         {/* 先随便看看 */}

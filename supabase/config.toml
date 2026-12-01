@@ -10,13 +10,13 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.segment-clothing-image]
-verify_jwt = false
+verify_jwt = true
 
 [functions.dress-digital-human]
 verify_jwt = false
 
 [functions.recommend-outfit]
-verify_jwt = false
+verify_jwt = true
 
 [functions.send-sms-code]
 verify_jwt = false
@@ -25,7 +25,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.auto-tag-image]
-verify_jwt = false
+verify_jwt = true
 
 [functions.delete-account]
 verify_jwt = true

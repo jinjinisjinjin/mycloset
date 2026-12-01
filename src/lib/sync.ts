@@ -8,91 +8,142 @@
  * - wardrobe 表不再用于衣橱读写；手动同步与恢复也统一走 clothing_items
  */
 
+import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
 import { sb } from "@/lib/supabase";
 import type { ClothingItem } from "@/lib/store";
-import { saveWardrobe, loadWardrobe, loadSettings } from "@/lib/store";
+import { saveWardrobe, loadWardrobe } from "@/lib/store";
 import { safeSetItem } from "@/lib/storageGuard";
 
 async function currentUserId(): Promise<string | null> {
+  if (!isCloudSyncEnabled()) return null;
   try {
     const { data } = await sb.auth.getSession();
     return data.session?.user?.id ?? null;
   } catch { return null; }
 }
 
-const getTombKey = () => {
-  try { const s = loadSettings(); return `sk_deleted_ids_${s.activeProfileId || "default"}`; }
-  catch { return "sk_deleted_ids_default"; }
-};
+const getTombKey = (scope = syncScope()) => `sk_deleted_ids_${scope}`;
 
-function getTombs(): Set<string> {
-  try { const raw = localStorage.getItem(getTombKey()); return new Set(raw ? JSON.parse(raw) : []); }
+function getTombs(scope = syncScope()): Set<string> {
+  try { const raw = localStorage.getItem(getTombKey(scope)); return new Set(raw ? JSON.parse(raw) : []); }
   catch { return new Set(); }
 }
-function addTomb(id: string) { const t = getTombs(); t.add(id); safeSetItem(getTombKey(), JSON.stringify([...t])); }
-function removeTomb(id: string) { const t = getTombs(); t.delete(id); safeSetItem(getTombKey(), JSON.stringify([...t])); }
+function addTomb(id: string, scope: string) {
+  const t = getTombs(scope); t.add(id);
+  if (!safeSetItem(getTombKey(scope), JSON.stringify([...t]))) throw new Error("删除记录未能保存，请重试");
+}
+function removeTomb(id: string, scope: string) { const t = getTombs(scope); t.delete(id); safeSetItem(getTombKey(scope), JSON.stringify([...t])); }
+
+// Serialize writes to the same item so an older upload cannot finish after its edit/delete.
+const itemWrites = new Map<string, Promise<unknown>>();
+async function writeItem<T>(scope: string, id: string, operation: () => Promise<T>): Promise<T> {
+  const key = `${scope}/${id}`;
+  const previous = itemWrites.get(key) || Promise.resolve();
+  const task = previous.catch(() => {}).then(operation);
+  itemWrites.set(key, task);
+  try { return await task; }
+  finally { if (itemWrites.get(key) === task) itemWrites.delete(key); }
+}
 
 const LEGACY_TO_DB_CATEGORY: Record<string, string> = {
   "上衣":"上衣","外套":"外套","裤子":"下装","裙子":"下装",
-  "鞋子":"鞋","包包":"配饰","帽子":"配饰","腰带":"配饰",
+  "鞋子":"鞋","包":"配饰","包包":"配饰","西装":"外套","帽子":"配饰","腰带":"配饰",
   "围巾":"配饰","丝巾":"配饰","手套":"配饰","项链":"配饰",
   "耳环":"配饰","发饰":"配饰",
 };
 
 function guessSub(item: ClothingItem): string { return item.subCategory || "T恤"; }
-function guessColor(item: ClothingItem): string { return item.tags[0] || "黑色"; }
-function guessMat(item: ClothingItem): string { return item.tags[1] || "棉"; }
+function guessColor(item: ClothingItem): string { return item.color || item.tags[0] || "黑色"; }
+function guessMat(item: ClothingItem): string { return item.material || item.tags[1] || "棉"; }
 function guessStyle(item: ClothingItem): string { return item.tags[2] || "休闲"; }
 function guessSeason(item: ClothingItem): string {
   const avg = (item.tempRange[0] + item.tempRange[1]) / 2;
   return avg >= 25 ? "春夏" : avg <= 10 ? "秋冬" : "四季皆宜";
 }
 
+function pendingKey(scope = syncScope()): string {
+  return `sk_pending_wardrobe_${scope}`;
+}
+
+async function cloudItemId(id: string, userId: string): Promise<string> {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}/${id}`));
+  const hex = Array.from(new Uint8Array(digest)).slice(0, 16).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export async function syncInsert(item: ClothingItem): Promise<string | null> {
+  const scope = syncScope();
+  const key = pendingKey(scope);
+  const pending = new Set<string>(JSON.parse(localStorage.getItem(key) || "[]"));
+  pending.add(item.id);
+  safeSetItem(`sk_wardrobe_revision_${scope}`, crypto.randomUUID());
+  safeSetItem(key, JSON.stringify([...pending]));
+  return writeItem(scope, item.id, async () => {
   const userId = await currentUserId();
-  if (!userId) return null;
-  const body = {
-    id: item.id, user_id: userId,
-    category: LEGACY_TO_DB_CATEGORY[item.category] || "配饰",
-    sub_category: guessSub(item), color: guessColor(item),
-    material: guessMat(item), style: guessStyle(item),
-    season: guessSeason(item), image_url: item.imageUrl || "",
-    name: item.name || null, price: item.price || null,
-    data: item,
-  };
+  if (!userId || scope !== syncScope() || getTombs(scope).has(item.id)) return null;
   try {
+    const { uploadToStorage } = await import("./storage");
+    if (scope !== syncScope()) return null;
+    const imageUrl = await uploadToStorage(item.imageUrl || "", item.id, "main", userId);
+    const transparentUrl = item.transparentUrl
+      ? await uploadToStorage(item.transparentUrl, item.id, "transparent", userId)
+      : undefined;
+    if (scope !== syncScope() || getTombs(scope).has(item.id)) return null;
+    if ([imageUrl, transparentUrl].some((url) => url?.startsWith("local://") || url?.startsWith("data:"))) {
+      throw new Error("图片尚未上传，衣物已保留在本机");
+    }
+    const syncedItem = { ...item, imageUrl, transparentUrl };
+    const body = {
+      id: await cloudItemId(item.id, userId), local_id: item.id, user_id: userId,
+      category: LEGACY_TO_DB_CATEGORY[item.category] || "配饰",
+      sub_category: guessSub(item), color: guessColor(item),
+      material: guessMat(item), style: guessStyle(item),
+      season: guessSeason(item), image_url: imageUrl,
+      name: item.name || null, price: item.price || null, data: syncedItem,
+    };
     const { error } = await sb.from("clothing_items").upsert(body, { onConflict: "id" });
-    if (error) { console.warn("[sync] upsert:", error.message); return null; }
+    if (error) throw error;
+    if (scope === syncScope()) {
+      const current = loadWardrobe();
+      const latest = current.find((entry) => entry.id === item.id);
+      if (latest && JSON.stringify(latest) === JSON.stringify(item)) {
+        saveWardrobe(current.map((entry) => entry.id === item.id ? syncedItem : entry));
+        const remaining = (JSON.parse(localStorage.getItem(key) || "[]") as string[])
+          .filter((id) => id !== item.id);
+        if (remaining.length) safeSetItem(key, JSON.stringify(remaining));
+        else localStorage.removeItem(key);
+      }
+    }
     return item.id;
-  } catch (e) { console.warn("[sync] upsert err:", e); return null; }
+  } catch (error) {
+    console.warn("[sync] 衣物保留在本机，等待重试", error);
+    return null;
+  }
+  });
 }
 
 export async function syncUpdate(item: ClothingItem): Promise<void> {
-  const userId = await currentUserId();
-  if (!userId) return;
-  const body = {
-    category: LEGACY_TO_DB_CATEGORY[item.category] || "配饰",
-    sub_category: guessSub(item), color: guessColor(item),
-    material: guessMat(item), style: guessStyle(item),
-    season: guessSeason(item), image_url: item.imageUrl || "",
-    name: item.name || null, price: item.price || null,
-    data: item,
-  };
-  try {
-    const { error } = await sb.from("clothing_items").update(body).eq("id", item.id).eq("user_id", userId);
-    if (error) console.warn("[sync] update:", error.message);
-  } catch (e) { console.warn("[sync] update err:", e); }
+  await syncInsert(item);
 }
 
 export async function syncDelete(id: string): Promise<void> {
-  const userId = await currentUserId();
-  if (!userId) return;
-  addTomb(id);
-  try {
-    const { error } = await sb.from("clothing_items").delete().eq("id", id).eq("user_id", userId);
-    if (error) console.warn("[sync] delete:", error.message);
-    else removeTomb(id);
-  } catch (e) { console.warn("[sync] delete err:", e); }
+  const scope = syncScope();
+  addTomb(id, scope);
+  safeSetItem(`sk_wardrobe_revision_${scope}`, crypto.randomUUID());
+  const key = pendingKey(scope);
+  const remaining = (JSON.parse(localStorage.getItem(key) || "[]") as string[]).filter((value) => value !== id);
+  if (remaining.length) safeSetItem(key, JSON.stringify(remaining));
+  else localStorage.removeItem(key);
+  await writeItem(scope, id, async () => {
+    const userId = await currentUserId();
+    if (!userId || scope !== syncScope()) return;
+    try {
+      const { error } = await sb.from("clothing_items").delete().eq("id", await cloudItemId(id, userId)).eq("user_id", userId);
+      if (error) console.warn("[sync] delete:", error.message);
+      else removeTomb(id, scope);
+    } catch (e) { console.warn("[sync] delete err:", e); }
+  });
 }
 
 /**
@@ -108,18 +159,32 @@ export async function syncLoad(): Promise<ClothingItem[] | null> {
   const userId = await currentUserId();
   if (!userId) return null;
   try {
-    const { data, error } = await sb.from("clothing_items")
-      .select("*")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false });
-    if (error) { console.warn("[sync] load:", error.message); return null; }
-    if (!data) return null;
-    return data.map(rowToClothingItem);
+    const scope = syncScope();
+    const revision = localStorage.getItem(`sk_wardrobe_revision_${scope}`);
+    const rows: ClothingItemRow[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await sb.from("clothing_items")
+        .select("*").eq("user_id", userId).order("id").range(offset, offset + 499);
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < 500) break;
+    }
+    if (scope !== syncScope()) return null;
+    if (revision !== localStorage.getItem(`sk_wardrobe_revision_${scope}`)) return loadWardrobe();
+    const cloud = rows.map(rowToClothingItem);
+    const dirty = new Set<string>(JSON.parse(localStorage.getItem(pendingKey()) || "[]"));
+    const merged = new Map(cloud.map((item) => [item.id, item]));
+    for (const item of loadWardrobe()) {
+      if (dirty.has(item.id)) merged.set(item.id, item);
+    }
+    const tombs = getTombs();
+    return [...merged.values()].filter((item) => !tombs.has(item.id));
   } catch (e) { console.warn("[sync] load err:", e); return null; }
 }
 
 interface ClothingItemRow {
   id?: unknown;
+  local_id?: unknown;
   data?: unknown;
   category?: unknown;
   image_url?: unknown;
@@ -141,14 +206,15 @@ function optionalString(value: unknown): string | undefined {
 function rowToClothingItem(row: ClothingItemRow): ClothingItem {
   // 优先用 data 列还原完整对象
   if (row.data && typeof row.data === "object") {
-    return { ...row.data, id: String(row.id ?? "") } as ClothingItem;
+    const data = row.data as Partial<ClothingItem>;
+    return { ...data, id: String(data.id || row.local_id || row.id || "") } as ClothingItem;
   }
   // 防御性兜底：data 为 null（旧数据 / 未迁移）时用结构化列拼不完整对象
   const color = optionalString(row.color);
   const material = optionalString(row.material);
   const style = optionalString(row.style);
   return {
-    id: String(row.id ?? ""),
+    id: String(row.local_id || row.id || ""),
     category: optionalString(row.category) ?? "其他",
     imageUrl: optionalString(row.image_url) ?? "",
     name: optionalString(row.name),
@@ -161,4 +227,9 @@ function rowToClothingItem(row: ClothingItemRow): ClothingItem {
     material,
     season: optionalString(row.season),
   };
+}
+
+
+export async function flushWardrobeDeletes(): Promise<void> {
+  for (const id of getTombs()) await syncDelete(id);
 }

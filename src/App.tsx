@@ -8,6 +8,7 @@ import { AppProvider } from "@/contexts/AppContext";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { cleanProfilesOnStartup, setQuotaToastHandler } from "@/lib/storageGuard";
 import { toast } from "@/hooks/use-toast";
+import CloudSync from "@/components/CloudSync";
 import BottomNav from "@/components/BottomNav";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import ScrollRestoration from "@/components/ScrollRestoration";
@@ -59,6 +60,7 @@ const PasswordSetupGuard = () => {
 };
 
 const AppContent = () => {
+  const { user } = useAuth();
   // 启动时：清理 localStorage 中的 base64 头像 + 注册 quota toast
   useEffect(() => {
     cleanProfilesOnStartup();
@@ -73,12 +75,13 @@ const AppContent = () => {
 
   return (
   <>
+    <CloudSync />
     <ScrollRestoration />
     <ErrorBoundary>
       <Suspense fallback={<PageLoading />}>
         <PasswordSetupGuard />
         <Routes>
-          <Route path="/" element={<WelcomePage />} />
+          <Route path="/" element={user ? <Navigate to="/wardrobe" replace /> : <WelcomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/wardrobe" element={<Wardrobe />} />
           <Route path="/today" element={<TodayOutfit />} />
@@ -101,18 +104,26 @@ const AppContent = () => {
   );
 };
 
+const AccountContent = () => {
+  const { user, loading } = useAuth();
+  if (loading) return <PageLoading />;
+  return (
+    <AppProvider key={user?.id || "guest"}>
+      <AppContent />
+    </AppProvider>
+  );
+};
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <AppProvider>
-        <AuthProvider>
+      <AuthProvider>
           <Toaster />
           <Sonner />
           <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <AppContent />
+            <AccountContent />
           </HashRouter>
-        </AuthProvider>
-      </AppProvider>
+      </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );

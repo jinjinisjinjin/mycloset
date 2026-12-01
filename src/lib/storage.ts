@@ -1,3 +1,5 @@
+import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
+import { safeSetItem } from "./storageGuard";
 import { sb, TABLES } from "@/lib/supabase";
 import {
   loadWardrobe, saveWardrobe as saveLocalWardrobe, type ClothingItem,
@@ -12,7 +14,7 @@ import {
   getCachedBlob,
   LOCAL_PREFIX,
 } from "@/lib/imageCache";
-import { syncInsert, syncLoad } from "@/lib/sync";
+import { syncInsert, syncLoad, flushWardrobeDeletes } from "@/lib/sync";
 
 // ── 图片存储 ──
 const BUCKET = "clothing-images";
@@ -108,6 +110,7 @@ async function persistOriginalLocally(
 }
 
 async function currentSession() {
+  if (!isCloudSyncEnabled()) return null;
   try {
     const { data, error } = await sb.auth.getSession();
     if (error) {
@@ -123,6 +126,7 @@ async function currentSession() {
 
 /** 上传头像到 Supabase Storage，失败返回空字符串，不把 base64 塞入资料表。 */
 export async function uploadAvatar(base64DataUrl: string, userId: string): Promise<string> {
+  if (userId !== syncScope()) return "";
   const startMs = Date.now();
   const sizeKb = base64DataUrl ? (base64DataUrl.length / 1024).toFixed(1) : "0";
   console.log(`[头像上传] 开始上传，userId: ${userId}，大小: ${sizeKb} KB`);
@@ -136,12 +140,12 @@ export async function uploadAvatar(base64DataUrl: string, userId: string): Promi
     return "";
   }
   if (!await currentSession()) {
-    console.warn("[头像上传] 未登录，无法上传到 Storage");
-    return "";
+    return persistOriginalLocally(base64DataUrl, `avatar_${userId}`, "main");
   }
 
   try {
-    const path = `avatars/${userId}.jpg`;
+    const session = await currentSession();
+    const path = `${session!.user.id}/avatars/${crypto.randomUUID()}.jpg`;
     const { error } = await withTimeout(
       sb.storage.from(BUCKET).upload(path, blob, {
         upsert: true,
@@ -167,12 +171,14 @@ export async function uploadToStorage(
   base64DataUrl: string,
   itemId: string,
   variant: "main" | "transparent" = "main",
+  expectedAccount?: string,
 ): Promise<string> {
   if (base64DataUrl.startsWith("https://") && base64DataUrl.includes("supabase")) {
     return base64DataUrl;
   }
 
   const session = await currentSession();
+  if (expectedAccount && session?.user.id !== expectedAccount) return base64DataUrl;
 
   // 已有本地引用：未登录时保持原引用，登录后再尝试迁移到云端。
   if (base64DataUrl.startsWith(LOCAL_PREFIX)) {
@@ -184,7 +190,7 @@ export async function uploadToStorage(
       return base64DataUrl;
     }
     const ext = blob.type.includes("png") ? "png" : "jpg";
-      const path = `${itemId}/${variant}.${ext}`;
+      const path = `${session.user.id}/${itemId}/${variant}_${crypto.randomUUID()}.${ext}`;
       try {
         const { error } = await withTimeout(
           sb.storage.from(BUCKET).upload(path, blob, {
@@ -226,7 +232,7 @@ export async function uploadToStorage(
   const blob = base64ToBlob(base64DataUrl);
   if (!blob) return base64DataUrl;
   const ext = blob.type.includes("jpeg") || blob.type.includes("jpg") ? "jpg" : "png";
-  const path = `${itemId}/${variant}.${ext}`;
+  const path = `${session.user.id}/${itemId}/${variant}_${crypto.randomUUID()}.${ext}`;
   try {
     const { error } = await withTimeout(
       sb.storage.from(BUCKET).upload(path, blob, {
@@ -236,10 +242,7 @@ export async function uploadToStorage(
       20000,
       "图片上传超时，请检查网络后重试",
     );
-    if (error) {
-      console.warn("[storage] 图片上传失败，保留原始数据:", error.message);
-      return base64DataUrl;
-    }
+    if (error) throw new Error(error.message);
 
     const { data } = sb.storage.from(BUCKET).getPublicUrl(path);
     const cacheKey = cacheKeyFromUrl(data.publicUrl);
@@ -250,8 +253,13 @@ export async function uploadToStorage(
       });
     return data.publicUrl;
   } catch (error: unknown) {
-    console.warn("[storage] 图片上传异常，保留原始数据:", errorMessage(error));
-    return base64DataUrl;
+    console.warn("[storage] 图片上传未完成，先保存到本机:", errorMessage(error));
+    try {
+      return await persistOriginalLocally(base64DataUrl, itemId, variant);
+    } catch (localError) {
+      console.warn("[storage] 图片本机保存失败", localError);
+      return base64DataUrl;
+    }
   }
 }
 
@@ -264,45 +272,55 @@ async function uid(): Promise<string | null> {
   return (await currentSession())?.user?.id ?? null;
 }
 
-type CloudRow = Record<string, unknown>;
+const recordQueues = new Map<string, Promise<void>>();
 
-/**
- * Supabase 的查询错误不会自动 throw。替换整组记录时先备份云端旧值；
- * 新写入失败会尽力回滚，且本地副本始终先保存，避免“删成功、插入失败”后无处恢复。
- */
-async function replaceCloudRowsWithRollback(
-  table: string,
-  userId: string,
-  rows: CloudRow[],
-  batchSize: number,
+function recordSyncKey(kind: string, scope = syncScope()): string {
+  return `sk_pending_${kind}_${scope}`;
+}
+
+export function hasPendingRecords(kind: string): boolean {
+  return localStorage.getItem(recordSyncKey(kind)) !== null;
+}
+
+async function saveRecords(
+  kind: "outfits" | "favorites",
+  records: OutfitRecord[] | FavoriteRecord[],
+  previous: OutfitRecord[] | FavoriteRecord[],
+  localSaved: boolean,
 ): Promise<void> {
-  const previousResult = await sb.from(table).select("*").eq("user_id", userId);
-  assertNoSupabaseError(previousResult.error, `${table} 云端备份失败`);
-  const previousRows = (previousResult.data ?? []) as CloudRow[];
-
-  const deleteResult = await sb.from(table).delete().eq("user_id", userId);
-  assertNoSupabaseError(deleteResult.error, `${table} 删除旧记录失败`);
-
+  const scope = syncScope();
+  const key = recordSyncKey(kind, scope);
+  const oldPending = JSON.parse(localStorage.getItem(key) || '{"deleted":[]}') as { deleted: string[] };
+  const retained = new Set(records.map((record) => record.date));
+  const deleted = [...new Set([...oldPending.deleted, ...previous.map((record) => record.date)])]
+    .filter((date) => !retained.has(date));
+  const version = crypto.randomUUID();
+  const pending = JSON.stringify({ version, deleted });
+  safeSetItem(`sk_records_revision_${kind}_${scope}`, version);
+  const pendingSaved = safeSetItem(key, pending);
+  if (!isCloudSyncEnabled(scope)) {
+    if (!localSaved || !pendingSaved) throw new Error("本机数据未能完整保存，请检查存储空间");
+    return;
+  }
+  const session = await currentSession();
+  if (!session) {
+    if (!localSaved) throw new Error("本机数据未能保存，请检查存储空间");
+    return;
+  }
+  const run = async () => {
+    const { error } = await sb.rpc("save_account_records", {
+      record_kind: kind, records, deleted_dates: deleted, expected_account_id: session.user.id,
+    });
+    assertNoSupabaseError(error, localSaved ? "云端同步失败，本机记录已保留" : "本机和云端均未保存，请检查网络和存储空间");
+    if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+  };
+  const previousTask = recordQueues.get(key) || Promise.resolve();
+  const task = previousTask.catch(() => {}).then(run);
+  recordQueues.set(key, task);
   try {
-    for (let i = 0; i < rows.length; i += batchSize) {
-      const insertResult = await sb.from(table).insert(rows.slice(i, i + batchSize));
-      assertNoSupabaseError(insertResult.error, `${table} 写入新记录失败`);
-    }
-  } catch (error: unknown) {
-    console.error(`[storage] ${table} 覆盖写入失败，开始回滚`, error);
-    const clearPartial = await sb.from(table).delete().eq("user_id", userId);
-    if (clearPartial.error) {
-      console.error(`[storage] ${table} 回滚前清理失败:`, clearPartial.error.message);
-    } else {
-      for (let i = 0; i < previousRows.length; i += batchSize) {
-        const restoreResult = await sb.from(table).insert(previousRows.slice(i, i + batchSize));
-        if (restoreResult.error) {
-          console.error(`[storage] ${table} 回滚失败:`, restoreResult.error.message);
-          break;
-        }
-      }
-    }
-    throw error;
+    await task;
+  } finally {
+    if (recordQueues.get(key) === task) recordQueues.delete(key);
   }
 }
 
@@ -326,28 +344,21 @@ export async function saveWardrobe(items: ClothingItem[]): Promise<void> {
 
 export async function getWardrobe(): Promise<ClothingItem[]> {
   const cloud = await syncLoad();
-  return cloud && cloud.length > 0 ? cloud : loadWardrobe();
+  if (cloud) saveLocalWardrobe(cloud);
+  return cloud ?? loadWardrobe();
 }
 
 // ═══════════ Outfits ═══════════
 export async function saveOutfits(records: OutfitRecord[]): Promise<void> {
-  const localSaved = saveLocalOutfits(records);
-  const userId = await uid();
-  if (!userId) {
-    if (!localSaved) throw new Error("穿搭记录未能保存到当前设备");
-    return;
-  }
-
-  try {
-    const rows = records.map((record) => ({ ...record, user_id: userId }));
-    await replaceCloudRowsWithRollback(TABLES.OUTFITS, userId, rows, 50);
-  } catch (error: unknown) {
-    if (!localSaved) throw new Error(`穿搭记录本地与云端均保存失败: ${errorMessage(error)}`);
-    throw error;
-  }
+  const previous = loadOutfits();
+  const saved = saveLocalOutfits(records);
+  await saveRecords("outfits", records, previous, saved);
 }
 
 export async function getOutfits(): Promise<OutfitRecord[]> {
+  if (hasPendingRecords("outfits")) return loadOutfits();
+  const scope = syncScope();
+  const revision = localStorage.getItem(`sk_records_revision_outfits_${scope}`);
   const userId = await uid();
   if (!userId) return loadOutfits();
   try {
@@ -356,7 +367,12 @@ export async function getOutfits(): Promise<OutfitRecord[]> {
       .eq("user_id", userId)
       .order("date", { ascending: false });
     assertNoSupabaseError(error, "读取云端穿搭记录失败");
-    return data && data.length > 0 ? data as OutfitRecord[] : loadOutfits();
+    if (scope !== syncScope() || revision !== localStorage.getItem(`sk_records_revision_outfits_${scope}`)) return loadOutfits();
+    const records = (data || []).map(({ user_id, avatar_url, ...record }) => ({
+      ...record, avatarUrl: avatar_url,
+    })) as OutfitRecord[];
+    saveLocalOutfits(records);
+    return records;
   } catch (error: unknown) {
     console.warn("[storage] 云端穿搭读取失败，使用本地副本:", error);
     return loadOutfits();
@@ -365,23 +381,15 @@ export async function getOutfits(): Promise<OutfitRecord[]> {
 
 // ═══════════ Favorites ═══════════
 export async function saveFavorites(records: FavoriteRecord[]): Promise<void> {
-  const localSaved = saveLocalFavorites(records);
-  const userId = await uid();
-  if (!userId) {
-    if (!localSaved) throw new Error("收藏记录未能保存到当前设备");
-    return;
-  }
-
-  try {
-    const rows = records.map((record) => ({ ...record, user_id: userId }));
-    await replaceCloudRowsWithRollback(TABLES.FAVORITES, userId, rows, 100);
-  } catch (error: unknown) {
-    if (!localSaved) throw new Error(`收藏记录本地与云端均保存失败: ${errorMessage(error)}`);
-    throw error;
-  }
+  const previous = loadFavorites();
+  const saved = saveLocalFavorites(records);
+  await saveRecords("favorites", records, previous, saved);
 }
 
 export async function getFavorites(): Promise<FavoriteRecord[]> {
+  if (hasPendingRecords("favorites")) return loadFavorites();
+  const scope = syncScope();
+  const revision = localStorage.getItem(`sk_records_revision_favorites_${scope}`);
   const userId = await uid();
   if (!userId) return loadFavorites();
   try {
@@ -390,7 +398,10 @@ export async function getFavorites(): Promise<FavoriteRecord[]> {
       .eq("user_id", userId)
       .order("date", { ascending: false });
     assertNoSupabaseError(error, "读取云端收藏记录失败");
-    return data && data.length > 0 ? data as FavoriteRecord[] : loadFavorites();
+    if (scope !== syncScope() || revision !== localStorage.getItem(`sk_records_revision_favorites_${scope}`)) return loadFavorites();
+    const records = (data || []).map(({ user_id, ...record }) => record) as FavoriteRecord[];
+    saveLocalFavorites(records);
+    return records;
   } catch (error: unknown) {
     console.warn("[storage] 云端收藏读取失败，使用本地副本:", error);
     return loadFavorites();
@@ -405,38 +416,28 @@ export async function saveUserProfile(profile: UserProfile): Promise<void> {
     if (!localSaved) throw new Error("个人资料未能保存到当前设备");
     return;
   }
-  const { error } = await sb.from(TABLES.PROFILES)
-    .upsert({ ...profile, user_id: userId }, { onConflict: "user_id" });
-  if (error) {
-    if (!localSaved) throw new Error(`个人资料本地与云端均保存失败: ${error.message}`);
-    throw new Error(`个人资料云端保存失败，本地副本已保留: ${error.message}`);
+  const { saveProfileToCloud } = await import("./profileSync");
+  if (!await saveProfileToCloud(profile)) {
+    throw new Error("个人资料云端保存失败，本地副本已保留");
   }
 }
 
 export async function getUserProfile(): Promise<UserProfile> {
   const userId = await uid();
   if (!userId) return loadProfile();
-  try {
-    const { data, error } = await sb.from(TABLES.PROFILES)
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-    assertNoSupabaseError(error, "读取云端个人资料失败");
-    return data ? data as UserProfile : loadProfile();
-  } catch (error: unknown) {
-    console.warn("[storage] 云端个人资料读取失败，使用本地副本:", error);
-    return loadProfile();
-  }
+  const { fetchProfileFromCloud } = await import("./profileSync");
+  return await fetchProfileFromCloud(loadProfile().id) || loadProfile();
 }
 
 // ═══════════ 迁移：本地 → 云端 ═══════════
-export async function syncLocalToCloud(): Promise<{ success: number; failed: number }> {
+export async function syncLocalToCloud(pendingOnly = false): Promise<{ success: number; failed: number }> {
   let success = 0;
   let failed = 0;
   if (!await uid()) return { success, failed };
+  await flushWardrobeDeletes();
 
   const localOutfits = loadOutfits();
-  if (localOutfits.length > 0) {
+  if (hasPendingRecords("outfits") || (!pendingOnly && localOutfits.length > 0)) {
     try {
       await saveOutfits(localOutfits);
       success += localOutfits.length;
@@ -447,7 +448,7 @@ export async function syncLocalToCloud(): Promise<{ success: number; failed: num
   }
 
   const localFavorites = loadFavorites();
-  if (localFavorites.length > 0) {
+  if (hasPendingRecords("favorites") || (!pendingOnly && localFavorites.length > 0)) {
     try {
       await saveFavorites(localFavorites);
       success += localFavorites.length;
@@ -457,7 +458,9 @@ export async function syncLocalToCloud(): Promise<{ success: number; failed: num
     }
   }
 
+  const pendingItems = new Set<string>(JSON.parse(localStorage.getItem(`sk_pending_wardrobe_${syncScope()}`) || "[]"));
   for (const item of loadWardrobe()) {
+    if (pendingOnly && !pendingItems.has(item.id)) continue;
     if (await syncInsert(item)) success += 1;
     else failed += 1;
   }
@@ -466,31 +469,10 @@ export async function syncLocalToCloud(): Promise<{ success: number; failed: num
 }
 
 export async function restoreCloudToLocal(): Promise<number> {
-  const userId = await uid();
-  if (!userId) return 0;
-  let restored = 0;
-
-  try {
-    const { data, error } = await sb.from(TABLES.OUTFITS).select("*").eq("user_id", userId);
-    assertNoSupabaseError(error, "恢复穿搭记录失败");
-    if (data && data.length > 0 && saveLocalOutfits(data as OutfitRecord[])) restored += data.length;
-  } catch (error: unknown) {
-    console.warn("[storage] 恢复穿搭记录失败:", error);
-  }
-
-  try {
-    const { data, error } = await sb.from(TABLES.FAVORITES).select("*").eq("user_id", userId);
-    assertNoSupabaseError(error, "恢复收藏记录失败");
-    if (data && data.length > 0 && saveLocalFavorites(data as FavoriteRecord[])) restored += data.length;
-  } catch (error: unknown) {
-    console.warn("[storage] 恢复收藏记录失败:", error);
-  }
-
+  if (!await uid()) throw new Error("请先登录并开启云端同步");
+  const outfits = await getOutfits();
+  const favorites = await getFavorites();
   const wardrobe = await syncLoad();
-  if (wardrobe && wardrobe.length > 0) {
-    if (saveLocalWardrobe(wardrobe)) restored += wardrobe.length;
-    else console.error("[storage] 云端衣橱已读取，但本地写入失败");
-  }
-
-  return restored;
+  if (wardrobe) saveLocalWardrobe(wardrobe);
+  return outfits.length + favorites.length + (wardrobe?.length || 0);
 }

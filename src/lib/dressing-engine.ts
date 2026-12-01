@@ -1,3 +1,4 @@
+import { resolveImageSrc } from "./imageCache";
 /**
  * 换装引擎核心 — Canvas 分层渲染 & 锚点自适应缩放
  *
@@ -133,7 +134,8 @@ export class DressingEngine {
     return this.canvas.toDataURL(type, quality);
   }
 
-  private loadImage(src: string): Promise<HTMLImageElement> {
+  private async loadImage(src: string): Promise<HTMLImageElement> {
+    const resolved = await resolveImageSrc(src);
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
@@ -146,7 +148,7 @@ export class DressingEngine {
         }
       };
       img.onerror = () => reject(new Error(`加载失败: ${src}`));
-      img.src = src;
+      img.src = resolved;
     });
   }
 }

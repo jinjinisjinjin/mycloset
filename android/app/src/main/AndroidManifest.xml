@@ -38,6 +38,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Android 13+ 写入相册所需（保存分享海报到图库） -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Only request location when the weather feature asks for it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 </manifest>

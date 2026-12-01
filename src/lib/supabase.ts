@@ -22,8 +22,9 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 });
 
 export function maskPhone(phone: string): string {
-  if (!phone || phone.length < 7) return phone;
-  return phone.slice(0, 3) + "****" + phone.slice(-4);
+  const national = phone.replace(/^\+?86(?=1\d{10}$)/, "");
+  if (!national || national.length < 7) return national;
+  return national.slice(0, 3) + "****" + national.slice(-4);
 }
 
 // ═══════════ 登录账号记忆 ═══════════

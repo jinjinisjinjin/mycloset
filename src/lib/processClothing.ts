@@ -16,6 +16,7 @@
  * 容错: AI 抠图失败 → flood fill 去白底 → bbox 裁剪
  */
 
+import { Capacitor } from "@capacitor/core";
 import { preprocessImage, rotateImage, rotateTransparentImage } from "./imagePreprocess";
 import { removeWhiteBackground } from "./removeBg";
 
@@ -276,19 +277,44 @@ async function aiRemoveBg(
 ): Promise<string> {
   console.info("[processClothing] model v1.7.0 / isnet_quint8");
   const { removeBackground } = await import("@imgly/background-removal");
-  const resp = await fetch(dataUrl);
-  const blob = await resp.blob();
+  const native = Capacitor.isNativePlatform();
+  let blob: Blob;
+  if (native) {
+    // Avoid the library's OffscreenCanvas/ImageBitmap codec on native WebViews.
+    // Pass actual decoded pixels through its documented raw RGBA codec instead.
+    const image = await loadImage(dataUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    blob = new Blob([pixels.data], { type: `image/x-rgba8;width=${canvas.width};height=${canvas.height}` });
+  } else {
+    blob = await (await fetch(dataUrl)).blob();
+  }
 
   const resultBlob = await removeBackground(blob, {
-    ...(import.meta.env.VITE_IMGLY_ASSET_PATH
-      ? { publicPath: import.meta.env.VITE_IMGLY_ASSET_PATH }
-      : {}),
+    publicPath: import.meta.env.VITE_IMGLY_ASSET_PATH || new URL("./imgly-model/", document.baseURI).href,
+    device: "cpu",
     model: "isnet_quint8",
-    output: { format: "image/png", quality: 1 },
+    output: { format: native ? "image/x-rgba8" : "image/png", quality: 1 },
     progress: (key, loaded, total) => {
       onModelProgress?.(key, loaded, total);
     },
   });
+
+  if (native) {
+    const width = Number(/width=(\d+)/.exec(resultBlob.type)?.[1]);
+    const height = Number(/height=(\d+)/.exec(resultBlob.type)?.[1]);
+    const pixels = new Uint8ClampedArray(await resultBlob.arrayBuffer());
+    if (!width || !height || pixels.length !== width * height * 4) throw new Error("抠图结果尺寸无效，请重试");
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")!.putImageData(new ImageData(pixels, width, height), 0, 0);
+    return canvas.toDataURL("image/png");
+  }
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

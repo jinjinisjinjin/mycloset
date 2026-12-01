@@ -55,6 +55,17 @@ serve(async (req) => {
       });
     }
 
+    // 已设密码账号免原密码重置时，必须刚完成短信验证。
+    const claims = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    const projectRef = new URL(supabaseUrl).hostname.split(".")[0];
+    const recentSmsVerification = claims.aud === projectRef &&
+      typeof claims.iat === "number" && Math.floor(Date.now() / 1000) - claims.iat < 15 * 60;
+    if (userData.user.app_metadata?.password_set === true && !oldPassword && !recentSmsVerification) {
+      return new Response(JSON.stringify({ ok: false, error: "请输入原密码，或先通过短信验证重置密码" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // 修改密码（manage 模式）必须校验原密码：用 anon key 以「手机号 + 原密码」登录，
     // 登录成功即说明原密码正确；失败则拒绝修改，避免他人拿到已解锁手机直接改密码。
     if (oldPassword) {

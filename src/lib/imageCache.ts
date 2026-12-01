@@ -1,3 +1,5 @@
+import { storageImagePath, downloadAccountImage } from "./mediaAccess";
+import { syncScope } from "./syncPreference";
 /**
  * ── 图片本地缓存层 (IndexedDB) ──
  *
@@ -11,6 +13,7 @@ const DB_NAME = "closet_image_cache";
 const DB_VERSION = 1;
 const STORE_NAME = "images";
 const MAX_CACHE_MB = 50; // 最大缓存 50MB
+let cacheGeneration = 0;
 const LOW_STORAGE_WARN_MB = 5; // 低于 5MB 触发清理
 
 /** 本地图片引用前缀：未登录用户图片存 IndexedDB，imageUrl 仅保存 `local://<key>` 引用 */
@@ -102,11 +105,32 @@ export async function getCachedBlob(key: string): Promise<Blob | null> {
  * - `local://<key>` → 从 IndexedDB 取 Blob 生成 ObjectURL
  * - 其余（data:/https:）→ 原样返回
  */
+function blobDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function resolveImageSrc(src: string): Promise<string> {
+  if (!src) return "";
   if (src.startsWith(LOCAL_PREFIX)) {
-    const key = src.slice(LOCAL_PREFIX.length);
-    const blob = await getCachedBlob(key);
-    if (blob) return URL.createObjectURL(blob);
+    const blob = await getCachedBlob(src.slice(LOCAL_PREFIX.length));
+    return blob ? blobDataUrl(blob) : "";
+  }
+  if (storageImagePath(src)) {
+    const scope = syncScope();
+    const generation = cacheGeneration;
+    const key = `account_${scope}_${cacheKeyFromUrl(src)}`;
+    const cached = await getCachedBlob(key);
+    if (cached) return blobDataUrl(cached);
+    const blob = await downloadAccountImage(src);
+    if (generation !== cacheGeneration || scope !== syncScope()) return "";
+    await ensureCacheSpace(blob.size);
+    await cacheImage(key, blob);
+    return blobDataUrl(blob);
   }
   return src;
 }
@@ -150,6 +174,7 @@ export async function removeCachedImage(key: string): Promise<void> {
 
 /** 清空全部图片缓存（注销账号时使用） */
 export async function clearAllImageCache(): Promise<void> {
+  cacheGeneration++;
   const db = await openDB();
   try {
     const tx = db.transaction(STORE_NAME, "readwrite");
@@ -228,6 +253,7 @@ async function evictLRU(targetMB: number): Promise<void> {
     const targetBytes = targetMB * 1024 * 1024;
 
     for (const entry of entries) {
+      if (entry.key.startsWith("local_")) continue;
       if (currentSize <= targetBytes) break;
       store.delete(entry.key);
       currentSize -= entry.size;
@@ -303,7 +329,7 @@ export async function cacheUploadPreview(itemId: string, imageUrl: string): Prom
       const timeoutId = setTimeout(() => controller.abort(), 10000);
       let resp: Response;
       try {
-        resp = await fetch(imageUrl, { signal: controller.signal });
+        resp = await fetch(await resolveImageSrc(imageUrl), { signal: controller.signal });
       } finally {
         clearTimeout(timeoutId);
       }

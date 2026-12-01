@@ -209,7 +209,7 @@ export function loadFavorites(): FavoriteRecord[] {
     const scope = userScope();
     const newKey = KEYS._favorites(scope);
     let data = localStorage.getItem(newKey);
-    if (!data) {
+    if (!data && scope === "default") {
       data = localStorage.getItem(KEYS._old.FAVORITES);
       if (data) {
         if (safeSetItem(newKey, data)) {
@@ -482,7 +482,7 @@ export function loadWardrobe(): ClothingItem[] {
 
   // Migrate old data on first access per scope
   let data = localStorage.getItem(newKey);
-  if (!data) {
+  if (!data && scope === "default") {
     data = localStorage.getItem(oldKey);
     if (data) {
       if (safeSetItem(newKey, data)) {
@@ -516,7 +516,7 @@ export function loadOutfits(): OutfitRecord[] {
   const scope = userScope();
   const newKey = KEYS._outfits(scope);
   let data = localStorage.getItem(newKey);
-  if (!data) {
+  if (!data && scope === "default") {
     data = localStorage.getItem(KEYS._old.OUTFITS);
     if (data) {
       if (safeSetItem(newKey, data)) {
@@ -567,7 +567,7 @@ export function saveSettings(settings: AppSettings) {
 export function getActiveProfile(): UserProfile {
   const profiles = loadProfiles();
   const settings = loadSettings();
-  return profiles.find(p => p.id === settings.activeProfileId) || profiles[0];
+  return profiles.find(p => p.id === settings.activeProfileId) || { id: settings.activeProfileId || "default", name: "自己" };
 }
 
 /** 切换当前活跃 profile —— 不同手机号对应不同 profile */
@@ -589,7 +589,7 @@ export function loadPosts(): OutfitPost[] {
   const scope = userScope();
   const newKey = KEYS._posts(scope);
   let data = localStorage.getItem(newKey);
-  if (!data) {
+  if (!data && scope === "default") {
     data = localStorage.getItem(KEYS._old.POSTS);
     if (data) {
       if (safeSetItem(newKey, data)) {
@@ -621,4 +621,25 @@ export function saveProfile(profile: UserProfile): boolean {
  */
 function getDefaultWardrobe(): ClothingItem[] {
   return [];
+}
+
+export function migrateAccountScope(previousScopes: string[], targetScope: string): void {
+  const prefixes = [
+    "sk_wardrobe_", "sk_outfits_", "sk_favorites_", "sk_posts_",
+    "sk_custom_categories_", "sk_custom_scenes_", "sk_custom_materials_", "sk_custom_styles_",
+    "sk_today_draft_", "sk_deleted_ids_", "sk_cloud_sync_",
+    "sk_pending_wardrobe_", "sk_pending_outfits_", "sk_pending_favorites_", "sk_profile_pending_",
+  ];
+  for (const prefix of prefixes) {
+    const target = prefix + targetScope;
+    if (localStorage.getItem(target) !== null) continue;
+    const source = previousScopes.map((scope) => localStorage.getItem(prefix + scope))
+      .find((value) => value !== null);
+    if (source !== undefined) safeSetItem(target, source);
+  }
+  const profiles = loadProfiles();
+  if (!profiles.some((profile) => profile.id === targetScope)) {
+    const legacy = profiles.find((profile) => previousScopes.includes(profile.id));
+    if (legacy) saveProfiles([...profiles, { ...legacy, id: targetScope }]);
+  }
 }

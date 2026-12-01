@@ -1,3 +1,4 @@
+import CachedImage from "@/components/CachedImage";
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import { loadWardrobe, loadOutfits, type OutfitRecord, COLOR_TAGS } from "@/lib/store";
@@ -297,7 +298,7 @@ function UtilizationGroup({ title, items, emptyText }: { title: string; items: R
           {items.slice(0, 4).map((item) => (
             <div key={item.id} className="min-w-0 flex-1">
               <div className="aspect-square overflow-hidden rounded-lg bg-white">
-                <img src={item.imageUrl} alt={item.name || item.category} className="h-full w-full object-contain" loading="lazy" />
+                <CachedImage src={item.imageUrl} alt={item.name || item.category} className="h-full w-full object-contain" loading="lazy" />
               </div>
               <p className="mt-1 truncate text-center text-[9px] text-muted-foreground">{item.name || item.category}</p>
             </div>

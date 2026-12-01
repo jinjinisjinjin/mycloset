@@ -1,3 +1,4 @@
+import CachedImage from "@/components/CachedImage";
 import type { ClothingItem } from "@/lib/store";
 
 interface FlatLayItemCardProps {
@@ -35,7 +36,7 @@ export default function FlatLayItemCard({
       {/* Image */}
       <div className={`${s.img} bg-secondary/30 overflow-hidden flex items-center justify-center`}>
         {item.imageUrl ? (
-          <img
+          <CachedImage
             src={item.imageUrl}
             alt={item.name || item.category}
             className="w-full h-full object-cover"

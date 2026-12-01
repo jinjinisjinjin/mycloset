@@ -25,6 +25,8 @@ export default function BottomNav() {
           return (
             <button
               key={tab.path}
+              aria-label={tab.label}
+              aria-current={active ? "page" : undefined}
               onClick={() => navigate(tab.path)}
               className={`flex flex-col items-center justify-center px-1 py-1.5 transition-colors ${
                 active ? "tab-active" : "tab-inactive"

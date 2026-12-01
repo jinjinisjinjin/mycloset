@@ -19,8 +19,9 @@ export default function OutfitCalendar() {
   const [showAddScene, setShowAddScene] = useState(false);
   const [newSceneName, setNewSceneName] = useState("");
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
-  const [favorites, setFavorites] = useState<FavoriteRecord[]>([]);
-  const [outfits, setOutfits] = useState<OutfitRecord[]>([]);
+  const [favorites, setFavorites] = useState<FavoriteRecord[]>(loadFavorites);
+  const [outfits, setOutfits] = useState<OutfitRecord[]>(loadOutfits);
+  const [loadingRecords, setLoadingRecords] = useState(true);
   const quickCanvasRef = useRef<HTMLDivElement>(null);
 
   // ── Quick Add Modal ──
@@ -77,8 +78,16 @@ export default function OutfitCalendar() {
 
   // ── 云端加载穿搭 + 收藏 ──
   useEffect(() => {
-    getOutfits().then(d => { setOutfits([...d].sort((a,b) => b.date.localeCompare(a.date))); }).catch(() => setOutfits(loadOutfits()));
-    getFavorites().then(d => setFavorites(d)).catch(() => setFavorites(loadFavorites()));
+    let cancelled = false;
+    const load = async () => {
+      const [outfitResult, favoriteResult] = await Promise.allSettled([getOutfits(), getFavorites()]);
+      if (cancelled) return;
+      setOutfits(outfitResult.status === "fulfilled" ? outfitResult.value : loadOutfits());
+      setFavorites(favoriteResult.status === "fulfilled" ? favoriteResult.value : loadFavorites());
+      setLoadingRecords(false);
+    };
+    void load();
+    return () => { cancelled = true; };
   }, []);
 
   const year = currentDate.getFullYear();
@@ -178,7 +187,7 @@ export default function OutfitCalendar() {
     return (
       <div className={`w-full h-full rounded-2xl overflow-hidden ${THUMB_GRADIENT} flex items-center justify-center p-3`}>
         {src.startsWith("data:") ? (
-          <img src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
+          <CachedImage src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
         ) : (
           <CachedImage src={src} alt={alt} className="max-w-full max-h-full rounded-xl object-contain" />
         )}
@@ -218,7 +227,7 @@ export default function OutfitCalendar() {
 
       {/* Sync hint + Calendar */}
       <div className="flex justify-end mb-1 px-1">
-        <p className="text-[10px] text-muted-foreground/60">在「今日穿搭」保存后自动同步</p>
+        <p role="status" className="text-[10px] text-muted-foreground/60">{loadingRecords ? "正在读取穿搭记录…" : "在「今日穿搭」保存后自动同步"}</p>
       </div>
       <div className="glass-card p-5 flex flex-col">
         <div className="flex items-center justify-between mb-4">
@@ -243,7 +252,10 @@ export default function OutfitCalendar() {
             const outfit = getOutfitForDate(day);
             const ds = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
             return (
-              <div key={day} onClick={() => setSelectedRecord({ date: ds, items: outfit?.items || [], weather: outfit?.weather, scene: outfit?.scene, thumbnail: outfit?.thumbnail })}
+              <div key={day} role="button" tabIndex={loadingRecords ? -1 : 0}
+                aria-label={`查看${ds}穿搭`} aria-disabled={loadingRecords}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.currentTarget.click(); }}
+                onClick={() => { if (!loadingRecords) setSelectedRecord({ date: ds, items: outfit?.items || [], weather: outfit?.weather, scene: outfit?.scene, thumbnail: outfit?.thumbnail }); }}
                 className={`rounded-2xl flex flex-col items-center justify-center text-sm py-3.5 transition-colors relative cursor-pointer ${
                   isToday(day) ? "font-semibold" : ""
                 }`}
@@ -391,8 +403,9 @@ export default function OutfitCalendar() {
                 </div>
                 <button
                   onClick={e => { e.stopPropagation(); handleDeleteFavorite(fav.favoritedAt); }}
-                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/30 hover:bg-red-400 hover:text-white text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto backdrop-blur-sm"
+                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/30 hover:bg-red-400 hover:text-white text-white flex items-center justify-center transition-colors backdrop-blur-sm"
                   title="移除收藏"
+                  aria-label="移除收藏"
                 >
                   <X size={13} />
                 </button>
@@ -414,7 +427,7 @@ export default function OutfitCalendar() {
           <div className="flex flex-col items-center max-w-[90vw]" onClick={e => e.stopPropagation()}>
             <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT} w-full`}>
               {selectedRecord.thumbnail.startsWith("data:") ? (
-                <img src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
+                <CachedImage src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
               ) : (
                 <CachedImage src={selectedRecord.thumbnail} alt="" className="max-w-full max-h-[65vh] rounded-xl object-contain" />
               )}
@@ -499,7 +512,7 @@ export default function OutfitCalendar() {
                           onClick={() => setFullscreenImage(outfit.thumbnail!)}
                           className={`w-full flex items-center justify-center p-2 ${THUMB_GRADIENT}`}
                         >
-                          <img src={outfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
+                          <CachedImage src={outfit.thumbnail} alt="" className="max-w-full max-h-full rounded-xl object-contain" />
                         </button>
                       ) : outfit.items.length > 0 ? (
                         <div className={`grid gap-px ${outfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
@@ -539,7 +552,7 @@ export default function OutfitCalendar() {
         <div className="fixed inset-0 z-[200] bg-white/95 flex items-center justify-center p-4" onClick={() => setFullscreenImage(null)}>
           <div className={`rounded-2xl overflow-hidden flex items-center justify-center p-4 ${THUMB_GRADIENT}`}>
             {fullscreenImage.startsWith("data:") ? (
-              <img src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
+              <CachedImage src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
             ) : (
               <CachedImage src={fullscreenImage} alt="" className="max-w-full max-h-[80vh] rounded-xl object-contain" />
             )}

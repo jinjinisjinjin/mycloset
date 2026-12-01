@@ -1,3 +1,4 @@
+import { withRequestTimeout } from "./requestTimeout";
 /**
  * Weather client — Open-Meteo direct (free, no key, no proxy).
  * Geolocates via browser GPS, falls back to 北京.
@@ -70,6 +71,7 @@ interface WeatherResult {
   city: string;
   lat: number;
   lon: number;
+  locationFallback?: boolean;
 }
 
 function saveCache(data: { current: WeatherResult; forecast: ForecastDay[] }) {
@@ -273,11 +275,14 @@ export async function getWeather(): Promise<{ current: WeatherResult; forecast: 
   // 5. fetch Open-Meteo — direct, no proxy, no key — with 5-day forecast
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=Asia/Shanghai&forecast_days=5`;
-    const r = await fetch(url);
-    const j = await r.json();
+    const j = await withRequestTimeout(async (signal) => {
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error("天气服务暂不可用");
+      return response.json();
+    }, 12000);
     const cw = j.current_weather;
     console.log("[天气请求] Open-Meteo 响应 daily 字段:", JSON.stringify(j.daily));
-    if (cw && cw.temperature != null) {
+    if (cw && typeof cw.temperature === "number" && Number.isFinite(cw.temperature)) {
       // 等待逆地理（最多 5 秒），超时自动用兜底
       const city = await cityPromise;
       const info = wmoInfo(cw.weathercode);
@@ -286,8 +291,9 @@ export async function getWeather(): Promise<{ current: WeatherResult; forecast: 
         weatherCode: cw.weathercode,
         icon: info.icon,
         desc: info.desc,
-        advice: getDressingAdvice(cw.temperature, cw.weathercode),
-        city,
+        advice: (geoNote ? geoNote + "。" : "") + getDressingAdvice(cw.temperature, cw.weathercode),
+        city: geoNote ? `${fallbackCity}（默认）` : city,
+        locationFallback: Boolean(geoNote),
         lat,
         lon,
       };
@@ -321,18 +327,5 @@ export async function getWeather(): Promise<{ current: WeatherResult; forecast: 
     console.error("[天气请求] Open-Meteo 请求异常:", e);
   }
 
-  // 5. hard fallback — forecast empty (API will work on real device)
-  const fbCode = 2;
-  const fbInfo = wmoInfo(fbCode);
-  const fbCurrent: WeatherResult = {
-    temp: 22,
-    weatherCode: fbCode,
-    icon: fbInfo.icon,
-    desc: fbInfo.desc,
-    advice: getDressingAdvice(22, fbCode),
-    city: "北京",
-    lat: 39.9042,
-    lon: 116.4074,
-  };
-  return { current: fbCurrent, forecast: [] };
+  throw new Error("天气暂不可用，请检查网络后重试");
 }

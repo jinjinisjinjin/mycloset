@@ -1,3 +1,4 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.110.0";
 // 自动识别衣物标签 — 后端 Edge Function
 //
 // 安全：智谱 API Key 只存在 Supabase Secrets（ZHIPU_API_KEY），前端永不接触。
@@ -17,7 +18,7 @@ const ZHIPU_ENDPOINT = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -42,6 +43,11 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
   try {
+    const token = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") || "")?.[1];
+    if (!token) return json({ error: "请先登录后使用智能功能" }, 401);
+    const auth = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: account, error: authError } = await auth.auth.getUser(token);
+    if (authError || !account.user) return json({ error: "请重新登录后使用智能功能" }, 401);
     const apiKey = Deno.env.get("ZHIPU_API_KEY");
     if (!apiKey) {
       return json({ error: "ZHIPU_API_KEY 未配置（请到 Supabase Secrets 设置）" }, 500);

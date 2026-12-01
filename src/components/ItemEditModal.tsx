@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { X, Plus } from "lucide-react";
 import { ClothingItem, getAllCategories, CATEGORY_TAGS, loadCustomCategories, saveCustomCategories, loadCustomMaterials, saveCustomMaterials, getAllMaterials, loadCustomScenes, saveCustomScenes, getAllScenes, ALL_COLORS, COLOR_TAGS } from "@/lib/store";
-import { syncUpdate } from "@/lib/sync";
 import { useApp } from "@/contexts/AppContext";
 import YearMonthPicker from "@/components/YearMonthPicker";
 import CachedImage from "@/components/CachedImage";
@@ -72,7 +71,6 @@ export default function ItemEditModal({ item, onSave, onClose }: Props) {
       scene: scene.length > 0 ? scene.join("、") : undefined,
       purchaseDate: purchaseDate || undefined,
     };
-    syncUpdate(updated).catch(() => {});
     onSave(updated);
     setIsSaving(false);
   };

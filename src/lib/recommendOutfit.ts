@@ -52,6 +52,7 @@ export async function recommendOutfitLLM(
     throw new Error("衣橱为空");
   }
   const { data, error } = await sb.functions.invoke("recommend-outfit", {
+    timeout: 20000,
     body: {
       wardrobe: simplify(list),
       temp: opts.temp,

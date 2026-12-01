@@ -118,6 +118,7 @@ export function normalize(raw: Record<string, unknown> | null | undefined): Auto
 export async function autoTagImage(transparentDataUrl: string): Promise<AutoTags> {
   const image = await toWhiteBgDataUrl(transparentDataUrl);
   const { data, error } = await sb.functions.invoke("auto-tag-image", {
+    timeout: 20000,
     body: { image },
   });
   if (error) {

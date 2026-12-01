@@ -2,6 +2,7 @@
  * Profile cloud sync — Supabase profiles table + localStorage fallback + backup.
  */
 
+import { isCloudSyncEnabled } from "./syncPreference";
 import { sb } from "@/lib/supabase";
 import { safeSetItem } from "@/lib/storageGuard";
 import { type UserProfile, loadProfiles, saveProfiles, loadSettings } from "@/lib/store";
@@ -33,6 +34,7 @@ function errorMessage(error: unknown): string {
 }
 
 async function isLoggedIn(): Promise<boolean> {
+  if (!isCloudSyncEnabled()) return false;
   try {
     const { data, error } = await sb.auth.getSession();
     if (error) {
@@ -85,11 +87,23 @@ export async function fetchProfileFromCloud(profileUserId: string): Promise<User
   try {
     const { data, error } = await sb.from("profiles").select("*").eq("user_id", profileUserId).maybeSingle();
     if (error) { console.error("[profileSync] fetch 失败:", error.message, error); return null; }
-    if (!data) { console.log("[profileSync] fetch: 无记录, user_id:", profileUserId); return null; }
-    const row = data as ProfileRow;
+    let result = data;
+    if (!result) {
+      const digits = profileUserId.replace(/\D/g, "");
+      const national = /^(?:86)?(1\d{10})$/.exec(digits)?.[1];
+      if (national) {
+        const fallback = await sb.from("profiles").select("*")
+          .in("user_id", [national, `86${national}`, `+86${national}`])
+          .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+        if (fallback.error) throw fallback.error;
+        result = fallback.data;
+      }
+    }
+    if (!result) return null;
+    const row = result as ProfileRow;
     console.log("[profileSync] fetch 成功:", row.user_id, row.name);
     return {
-      id: row.user_id, name: row.name || "自己", bio: row.bio || "",
+      id: profileUserId, name: row.name || "自己", bio: row.bio || "",
       avatarUrl: row.avatar_url || "", gender: row.gender === "male" ? "male" : "female",
       height: row.height ?? undefined, weight: row.weight ?? undefined,
       bodyType: row.body_type || undefined,
@@ -128,7 +142,7 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
     photo_url: p.photoUrl || "",
     digital_avatar_url: p.digitalAvatarUrl || "",
   };
-  console.log("[profileSync] 准备 upsert profiles:", JSON.stringify(payload));
+
 
   try {
     const { error } = await sb.from("profiles").upsert(payload, { onConflict: "user_id" });
@@ -148,9 +162,12 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
 
 export async function loadProfileSynced(): Promise<UserProfile> {
   const pid = profileId();
+  const revision = localStorage.getItem(`sk_profile_revision_${pid}`);
   console.log("[profileSync] loadProfileSynced, activeProfileId:", pid);
+  if (isProfilePending(pid)) return loadProfiles().find((profile) => profile.id === pid) || { id: pid, name: "自己" };
   if (pid !== "default" && (await isLoggedIn())) {
     const cloud = await fetchProfileFromCloud(pid);
+    if (revision !== localStorage.getItem(`sk_profile_revision_${pid}`)) return loadProfiles().find((profile) => profile.id === pid) || { id: pid, name: "自己" };
     if (cloud) {
       const locals = loadProfiles();
       const idx = locals.findIndex((p) => p.id === pid);
@@ -171,50 +188,42 @@ export async function loadProfileSynced(): Promise<UserProfile> {
     saveProfiles(next);
     return recovered;
   }
-  return locals[0];
+  return { id: pid, name: "自己" };
+}
+
+export function isProfilePending(id: string): boolean {
+  return localStorage.getItem(`sk_profile_pending_${id}`) !== null;
 }
 
 export async function saveProfileSynced(p: UserProfile): Promise<UserProfile> {
-  console.log("[profileSync] saveProfileSynced 开始, user_id:", p.id, "avatarUrl 长度:", p.avatarUrl?.length || 0);
-
-  const cloudOk = await saveProfileToCloud(p);
-  if (cloudOk) {
-    const confirmed = await fetchProfileFromCloud(p.id);
-    if (confirmed) {
-      const locals = loadProfiles();
-      backupLocal(locals);
-      const idx = locals.findIndex((x) => x.id === p.id);
-      if (idx >= 0) locals[idx] = confirmed; else locals.push(confirmed);
-      if (saveProfiles(locals)) {
-        console.log("[profileSync] 本地缓存更新成功");
-      } else {
-        console.error("[profileSync] 云端资料已保存，但写入本地缓存失败");
-      }
-      return confirmed;
-    }
-    console.warn("[profileSync] upsert 成功但 fetch 确认失败，回退到本地");
-  } else {
-    console.warn("[profileSync] 云端保存失败，仅写本地");
-  }
-
+  if (p.id !== profileId()) throw new Error("账号已切换，请重新操作");
   const locals = loadProfiles();
   backupLocal(locals);
-  const idx = locals.findIndex((x) => x.id === p.id);
-  if (idx >= 0) locals[idx] = p; else locals.push(p);
-  const savedLocally = saveProfiles(locals);
-  if (!savedLocally && !cloudOk) {
-    throw new Error("个人资料未能保存到云端或本机，请清理存储空间后重试");
+  const next = [...locals.filter((profile) => profile.id !== p.id), p];
+  const localSaved = saveProfiles(next);
+  const pendingKey = `sk_profile_pending_${p.id}`;
+  const version = crypto.randomUUID();
+  safeSetItem(pendingKey, version);
+  safeSetItem(`sk_profile_revision_${p.id}`, version);
+
+  if (await saveProfileToCloud(p)) {
+    if (localStorage.getItem(pendingKey) === version) localStorage.removeItem(pendingKey);
+    return p;
   }
-  if (!savedLocally) {
-    console.error("[profileSync] 云端资料已保存，但写入本地缓存失败");
-  }
+  if (!localSaved) throw new Error("个人资料未能保存，请检查网络和本机存储空间");
   return p;
 }
 
 export async function syncProfileOnLogin(phoneId: string): Promise<void> {
   if (!phoneId || phoneId === "default") return;
+  if (isProfilePending(phoneId)) {
+    const local = loadProfiles().find((profile) => profile.id === phoneId);
+    if (local) await saveProfileSynced(local);
+    return;
+  }
+  const revision = localStorage.getItem(`sk_profile_revision_${phoneId}`);
   const cloud = await fetchProfileFromCloud(phoneId);
-  if (!cloud) return;
+  if (!cloud || revision !== localStorage.getItem(`sk_profile_revision_${phoneId}`)) return;
   const locals = loadProfiles();
   backupLocal(locals);
   const idx = locals.findIndex((x) => x.id === phoneId);

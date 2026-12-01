@@ -1,12 +1,13 @@
+import CachedImage from "@/components/CachedImage";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { X, Share2, Download, RefreshCw } from "lucide-react";
-import { toPng } from "html-to-image";
 import { Capacitor } from "@capacitor/core";
 import { Share } from "@capacitor/share";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Media } from "@capacitor-community/media";
 import { loadProfile } from "@/lib/store";
-import { convertAllImagesToBase64 } from "@/lib/thumbnail";
+import { loadImageFromDataUrl } from "@/lib/thumbnail";
+import { resolveImageSrc } from "@/lib/imageCache";
 import { toast } from "@/hooks/use-toast";
 
 interface FlatLaySharePosterProps {
@@ -65,27 +66,57 @@ export default function FlatLaySharePoster({
     generatingRef.current = true;
     setGenerating(true);
     try {
-      // 核心：所有图片转 Base64（Blob + HTTP 全覆盖）
-      const restore = await convertAllImagesToBase64(posterRef.current);
-      try {
-        await new Promise((r) => setTimeout(r, 100));
-        const dataUrl = await toPng(posterRef.current, {
-          backgroundColor: "#ffffff",
-          pixelRatio: 2,
-          skipFonts: true,
-          filter: (node: Node) => {
-            const el3 = node as HTMLElement;
-            const skipHosts = ["translate", ".gstatic.com", "google"];
-            if (el3.tagName === "LINK" && (el3 as HTMLLinkElement).href && skipHosts.some(h => (el3 as HTMLLinkElement).href.includes(h))) return false;
-            if (el3.tagName === "IMG" && (el3 as HTMLImageElement).src && skipHosts.some(h => (el3 as HTMLImageElement).src.includes(h))) return false;
-            return true;
-          },
-        });
-        setImageUrl(dataUrl);
-        generatedSignatureRef.current = posterSignature;
-      } finally {
-        restore();
+      if (!thumbnail) throw new Error("穿搭预览尚未就绪");
+      const width = posterRef.current.clientWidth || 360;
+      const image = await loadImageFromDataUrl(thumbnail);
+      const imageHeight = Math.min(width - 40, window.innerHeight * 0.5);
+      const height = imageHeight + 150;
+      const canvas = document.createElement("canvas");
+      canvas.width = width * 2;
+      canvas.height = height * 2;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("无法生成海报");
+      context.scale(2, 2);
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      if (profile.avatarUrl) {
+        const avatar = await loadImageFromDataUrl(await resolveImageSrc(profile.avatarUrl));
+        context.save();
+        context.beginPath();
+        context.arc(38, 38, 18, 0, Math.PI * 2);
+        context.clip();
+        const side = Math.min(avatar.width, avatar.height);
+        context.drawImage(avatar, (avatar.width - side) / 2, (avatar.height - side) / 2,
+          side, side, 20, 20, 36, 36);
+        context.restore();
       }
+      context.fillStyle = "#222222";
+      context.font = "bold 13px serif";
+      context.fillText(profile.name || "小衣橱", 66, 34, 120);
+      context.fillStyle = "#999999";
+      context.font = "10px serif";
+      context.fillText(profile.bio || "每一件衣服都值得记录", 66, 51, 120);
+      context.fillStyle = "#222222";
+      context.font = "bold 15px serif";
+      context.textAlign = "right";
+      context.fillText("今日穿搭", width - 20, 34);
+      context.fillStyle = "#999999";
+      context.font = "10px serif";
+      context.fillText(`${dateStr} ${dayStr}${season ? " · " + season : ""}`, width - 20, 51);
+      const scale = Math.min((width - 40) / image.width, imageHeight / image.height);
+      const drawWidth = image.width * scale;
+      const drawHeight = image.height * scale;
+      context.drawImage(image, (width - drawWidth) / 2, 75 + (imageHeight - drawHeight) / 2, drawWidth, drawHeight);
+      context.textAlign = "center";
+      context.fillStyle = "#888888";
+      context.font = "12px serif";
+      const weatherText = weather ? `${weather.icon} ${weather.temp}°C · ${weather.desc || ""}` : "";
+      context.fillText([weatherText, scene, outfitStyle].filter(Boolean).join(" · "), width / 2, height - 42, width - 40);
+      context.fillStyle = "#aaaaaa";
+      context.font = "10px serif";
+      context.fillText("穿什么呀 · 记录我的穿搭", width / 2, height - 18);
+      setImageUrl(canvas.toDataURL("image/png"));
+      generatedSignatureRef.current = posterSignature;
     } catch (e) {
       console.error("[SharePoster] 截图失败:", e);
     } finally {
@@ -167,7 +198,8 @@ export default function FlatLaySharePoster({
         dialogTitle: "分享今日穿搭",
       });
     } catch (error: unknown) {
-      const aborted = error instanceof DOMException && error.name === "AbortError";
+      const aborted = (error instanceof DOMException && error.name === "AbortError") ||
+        (error instanceof Error && /share cancel(?:ed|led)|user cancel(?:ed|led)/i.test(error.message));
       if (!aborted) {
         console.error("Share failed:", error);
         toast({ title: "分享失败，请重试", variant: "destructive" });
@@ -183,7 +215,14 @@ export default function FlatLaySharePoster({
     try {
       if (Capacitor.isNativePlatform()) {
         const uri = await saveImageToCache(imageUrl);
-        await Media.savePhoto({ path: uri });
+        let albumIdentifier: string | undefined;
+        if (Capacitor.getPlatform() === "android") {
+          const name = "穿什么呀";
+          await Media.createAlbum({ name });
+          const { path } = await Media.getAlbumsPath();
+          albumIdentifier = `${path}/${name}`;
+        }
+        await Media.savePhoto({ path: uri, albumIdentifier, fileName: `outfit_${Date.now()}` });
         toast({ title: "已保存到相册", duration: 1000 });
       } else {
         // Web 环境兜底：浏览器下载
@@ -216,18 +255,19 @@ export default function FlatLaySharePoster({
         className="relative w-[88vw] max-w-md animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
+        {imageUrl && <img src={imageUrl} alt="穿搭海报" className="w-full rounded-3xl shadow-xl" />}
         {/* ═══════ Poster Card ═══════ */}
         <div
           ref={posterRef}
           className="rounded-3xl overflow-hidden bg-white shadow-xl"
-          style={{ padding: "20px 20px 16px" }}
+          style={{ padding: "20px 20px 16px", display: imageUrl ? "none" : undefined }}
         >
           {/* ═══ Top row ═══ */}
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-full overflow-hidden border border-[#E0E0E0] bg-neutral-100 shrink-0">
                 {profile.avatarUrl ? (
-                  <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
+                  <CachedImage src={profile.avatarUrl} alt="" className="w-full h-full object-cover" crossOrigin="anonymous" />
                 ) : (
                   <svg width="36" height="36" viewBox="0 0 100 100" fill="none">
                     <circle cx="50" cy="50" r="48" fill="none" stroke="#CCC" strokeWidth="1.2" />

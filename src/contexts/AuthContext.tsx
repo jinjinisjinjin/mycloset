@@ -4,14 +4,13 @@ import {
   FunctionsHttpError,
   FunctionsRelayError,
   isAuthError,
-  type Provider,
   type Session,
   type User,
 } from "@supabase/supabase-js";
 import { sb, removeAccount, saveAccount } from "@/lib/supabase";
 import { safeSetItem } from "@/lib/storageGuard";
 import { getSessionItem, removeSessionItem, setSessionItem } from "@/lib/sessionStorage";
-import { setActiveProfileId } from "@/lib/store";
+import { setActiveProfileId, migrateAccountScope } from "@/lib/store";
 import { syncProfileOnLogin, fetchProfileFromCloud } from "@/lib/profileSync";
 import { clearAllLocalAccountData } from "@/lib/accountDeletion";
 
@@ -120,7 +119,7 @@ const ensureNonPhoneProfile = async (user: User) => {
     const avatarUrl = getStringField(meta, "avatar_url", "headimgurl") || "";
     const { error } = await sb.from("profiles").upsert(
       { user_id: user.id, name, avatar_url: avatarUrl },
-      { onConflict: "user_id" },
+      { onConflict: "user_id", ignoreDuplicates: true },
     );
     if (error) console.warn("[wechat] 资料同步失败:", error.message);
   } catch (error: unknown) {
@@ -166,15 +165,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 统一处理登录态：手机号用户用手机号做 profile key，微信用户用 auth.uid()（UUID）
   const applySession = useCallback((session: Session | null) => {
     const u = session?.user ?? null;
-    const key = u?.phone ?? u?.id ?? null;
+    const digits = u?.phone?.replace(/\D/g, "") || "";
+    const chinesePhone = /^(?:86)?(1\d{10})$/.exec(digits)?.[1];
+    const key = chinesePhone ? `86${chinesePhone}` : u?.phone || u?.id || null;
+    if (chinesePhone && key) {
+      migrateAccountScope([chinesePhone, `+86${chinesePhone}`, `86${chinesePhone}`], key);
+    }
     setState({
       user: u,
       session,
       loading: false,
       phone: u?.phone ?? null,
     });
+    setActiveProfileId(key || "default");
     if (key) {
-      setActiveProfileId(key);
       if (!u?.phone && u) {
         void ensureNonPhoneProfile(u).catch((error: unknown) => {
           console.warn("[auth] 非手机号用户资料初始化失败", error);
@@ -233,7 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (error) {
         console.warn("[auth] 会话恢复失败", error);
-        setState((previous) => ({ ...previous, loading: false }));
+        applySession(null);
         return;
       }
       applySession(session);
@@ -335,7 +339,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (setErr) return { ok: false, error: getAuthErrorMessage(setErr, "一键登录失败") };
       try {
-        await sb.auth.getUser();
+        const { error } = await sb.auth.getUser();
+        if (error && (error.status === 401 || error.status === 403)) {
+          await removeSessionItem(PERSIST_SESSION_KEY);
+          await sb.auth.signOut({ scope: "local" });
+          applySession(null);
+          return { ok: false, error: "登录态已失效，请重新登录" };
+        }
       } catch (refreshErr: unknown) {
         console.warn("[auth] 一键登录后刷新用户信息失败", refreshErr);
       }
@@ -497,17 +507,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 微信登录（OAuth 跳转到微信扫码页，回调后由 detectSessionInUrl 自动建立会话）
   const loginWithWechat = async (): Promise<AuthResult> => {
-    try {
-      const { error } = await sb.auth.signInWithOAuth({
-        // supabase-js 该版本的 Provider 类型未列 "wechat"，但运行时后台配好即可用
-        provider: "wechat" as Provider,
-        options: { redirectTo: `${window.location.origin}/profile` },
-      });
-      if (error) return { ok: false, error: getAuthErrorMessage(error, "微信登录失败") };
-      return { ok: true };
-    } catch (error: unknown) {
-      return { ok: false, error: getAuthErrorMessage(error, "微信登录失败") };
-    }
+    return { ok: false, error: "微信登录接入中，请使用手机号登录" };
   };
 
   const logout = async () => {
@@ -519,7 +519,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setActiveProfileId('default'); // Reset to default profile when logged out
     try {
-      const { error } = await sb.auth.signOut();
+      const { error } = await sb.auth.signOut({ scope: "local" });
       if (error) console.warn("[auth] 服务端退出失败，已继续清理本地登录态", error);
     } catch (error: unknown) {
       console.warn("[auth] 服务端退出异常，已继续清理本地登录态", getAuthErrorMessage(error, "未知错误"), error);
@@ -550,7 +550,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setActiveProfileId("default");
     const localCleared = await clearAllLocalAccountData();
     try {
-      await sb.auth.signOut();
+      await sb.auth.signOut({ scope: "local" });
     } catch (signOutErr: unknown) {
       console.warn("[auth] 注销后 signOut 异常（本地已清）", getAuthErrorMessage(signOutErr, "未知错误"));
     }

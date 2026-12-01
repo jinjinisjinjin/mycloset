@@ -1,5 +1,8 @@
+import { getWardrobe, getOutfits } from "@/lib/storage";
+import { toast } from "@/hooks/use-toast";
+import CachedImage from "@/components/CachedImage";
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, LogOut, Lock, CloudOff } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, LogOut, Lock, CloudOff, Settings } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -62,8 +65,18 @@ export default function ProfilePage() {
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
 
   // ── Data sources ──
-  const wardrobe: ClothingItem[] = useMemo(() => loadWardrobe(), []);
-  const outfits: OutfitRecord[] = useMemo(() => loadOutfits(), []);
+  const [wardrobe, setWardrobe] = useState<ClothingItem[]>(loadWardrobe);
+  const [outfits, setOutfits] = useState<OutfitRecord[]>(loadOutfits);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([getWardrobe(), getOutfits()]).then(([clothes, records]) => {
+      if (!active) return;
+      if (clothes.status === "fulfilled") setWardrobe(clothes.value);
+      if (records.status === "fulfilled") setOutfits(records.value);
+    });
+    return () => { active = false; };
+  }, []);
 
   // ── Statistics ──
   const stats = useMemo(() => {
@@ -171,9 +184,13 @@ export default function ProfilePage() {
       bio: editBio || DEFAULT_BIO,
       avatarUrl: url,
     };
-    saveProfileSynced(updated).then(() => {});
-    setProfile(updated);
-    setEditing(false);
+    try {
+      const saved = await saveProfileSynced(updated);
+      setProfile(saved);
+      setEditing(false);
+    } catch (error: unknown) {
+      toast({ title: "资料保存失败", description: error instanceof Error ? error.message : "请重试", variant: "destructive" });
+    }
   };
 
   const handleCancelEdit = () => {
@@ -194,7 +211,10 @@ export default function ProfilePage() {
     { icon: Pencil, label: "编辑资料", path: "/profile/edit" },
     { icon: Info, label: "关于我们", path: "/profile/about" },
     // 修改密码仅登录后可见（需要登录态 JWT 才能调用 set-password）
-    ...(user ? [{ icon: Lock, label: "修改密码", path: "/set-password" }] : []),
+    ...(user ? [
+      { icon: Lock, label: "修改密码", path: "/set-password" },
+      { icon: Settings, label: "账号设置", path: "/settings" },
+    ] : []),
   ];
 
   return (
@@ -206,7 +226,7 @@ export default function ProfilePage() {
             <label className="cursor-pointer">
               <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#E0E0E0] bg-neutral-100 shadow-sm">
                 {editAvatar ? (
-                  <img src={editAvatar} alt="" className="w-full h-full object-cover" />
+                  <CachedImage src={editAvatar} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-muted-foreground">
                     <RabbitAvatar size={72} />
@@ -221,7 +241,7 @@ export default function ProfilePage() {
           ) : (
             <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#E0E0E0] bg-neutral-100 shadow-sm">
               {profile.avatarUrl ? (
-                <img src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
+                <CachedImage src={profile.avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-muted-foreground">
                   <RabbitAvatar size={72} />

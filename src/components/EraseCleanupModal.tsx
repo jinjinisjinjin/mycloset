@@ -136,7 +136,7 @@ export default function EraseCleanupModal({ imageUrl, restoreImageUrl, onApply, 
               <h2 className="min-w-0 flex-1 text-base font-semibold text-neutral-900">擦除多余部分</h2>
               <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-500">2/4</span>
             </div>
-            <p className="mt-1.5 text-xs leading-5 text-neutral-500">用手指涂抹裙子周围误保留的衣物或杂物，不需要处理时可直接跳过。</p>
+            <p className="mt-1.5 text-xs leading-5 text-neutral-500">用手指涂抹衣物周围误保留的衣物或杂物，不需要处理时可直接跳过。</p>
           </header>
 
           <div className="p-3">

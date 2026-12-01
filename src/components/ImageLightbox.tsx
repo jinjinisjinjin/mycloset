@@ -19,7 +19,7 @@ export default function ImageLightbox({ imageUrl, alt, onClose }: Props) {
       if (objUrlRef.current) URL.revokeObjectURL(objUrlRef.current);
       objUrlRef.current = r.startsWith("blob:") ? r : null;
       setResolved(r.startsWith(LOCAL_PREFIX) ? "" : r);
-    });
+    }).catch(() => {});
     return () => {
       cancelled = true;
       if (objUrlRef.current) {

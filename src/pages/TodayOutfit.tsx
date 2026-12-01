@@ -6,7 +6,7 @@ import OutfitCanvas from "@/components/OutfitCanvas";
 import FlatLaySharePoster from "@/components/FlatLaySharePoster";
 import RecommendPanel from "@/components/RecommendPanel";
 import { loadWardrobe, WARDROBE_CATEGORIES, ClothingItem, WeatherInfo, recommendOutfit, getAllScenes, loadCustomScenes, saveCustomScenes, getAllStyles, loadCustomStyles, saveCustomStyles, DEFAULT_OUTFIT_SCENES, DEFAULT_OUTFIT_STYLES, type OutfitRecord, type FavoriteRecord } from "@/lib/store";
-import { saveOutfits, getOutfits, saveFavorites as saveFavoritesCloud, getFavorites } from "@/lib/storage";
+import { saveOutfits, getOutfits, getWardrobe, saveFavorites as saveFavoritesCloud, getFavorites, hasPendingRecords } from "@/lib/storage";
 import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLocalFavorites, loadFavorites } from "@/lib/store";
 import DropdownMenu from "@/components/DropdownMenu";
 import { recommendOutfitLLM } from "@/lib/recommendOutfit";
@@ -72,6 +72,8 @@ export default function TodayOutfit() {
   const [weather, setWeather] = useState<WeatherInfo>({ temp: 22, feelsLike: 20, description: "加载中...", icon: "⏳", city: "定位中" });
   const [weatherAdvice, setWeatherAdvice] = useState("");
   const [weatherReady, setWeatherReady] = useState(false);
+  const [weatherUnavailable, setWeatherUnavailable] = useState(false);
+  const [locationFallback, setLocationFallback] = useState(false);
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [forecast, setForecast] = useState<ForecastDay[]>([]);
   const [showForecast, setShowForecast] = useState(false);
@@ -104,6 +106,8 @@ export default function TodayOutfit() {
   const [customStyles, setCustomStyles] = useState<string[]>(() => loadCustomStyles());
   const [undoStack, setUndoStack] = useState<ClothingItem[][]>([]);
   const [redoStack, setRedoStack] = useState<ClothingItem[][]>([]);
+  const [savingOutfit, setSavingOutfit] = useState(false);
+  const [savingFavorite, setSavingFavorite] = useState(false);
   const [isFavorited, setIsFavorited] = useState(() => {
     const favs = loadFavorites();
     const ds = localDateStr(new Date());
@@ -126,6 +130,12 @@ export default function TodayOutfit() {
   const recommendPreferencesDirty = recommendScene !== confirmedRecommendScene || recommendPreference !== confirmedRecommendPreference;
   const filteredWardrobe = wardrobeCategory === "全部" ? wardrobe : wardrobe.filter(i => i.category === wardrobeCategory);
 
+  useEffect(() => {
+    let active = true;
+    void getWardrobe().then((items) => { if (active) setWardrobe(items); });
+    return () => { active = false; };
+  }, []);
+
   // ── Weather: Open-Meteo direct, cached 30min ──
   const loadWeather = useCallback(async () => {
     setWeatherLoading(true);
@@ -133,6 +143,8 @@ export default function TodayOutfit() {
     if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     try {
       const { current: w, forecast: fc } = await getWeather();
+      setWeatherUnavailable(false);
+      setLocationFallback(Boolean(w.locationFallback));
       weatherLatRef.current = w.lat;
       weatherLonRef.current = w.lon;
       weatherCityRef.current = w.city;
@@ -144,10 +156,11 @@ export default function TodayOutfit() {
       // 触发后台重试定时器
       setRetryKey(k => k + 1);
     } catch (error: unknown) {
-      console.warn("[TodayOutfit] 天气加载失败，使用默认天气", error);
-      weatherCityRef.current = "北京";
-      setWeather({ temp: 22, feelsLike: 20, description: "多云", icon: "⛅", city: "北京", weatherCode: 2 });
-      setWeatherAdvice("天气数据获取失败，请稍后重试");
+      console.warn("[TodayOutfit] 天气加载失败，显示不可用状态", error);
+      setWeatherUnavailable(true);
+      weatherCityRef.current = "";
+      setWeather({ temp: 22, feelsLike: 22, description: "天气未知，请按通用搭配推荐", icon: "", city: "", weatherCode: 0 });
+      setWeatherAdvice("请根据实际气温调整搭配，也可点击重试");
       setForecast([]);
       setWeatherReady(true);
       // 触发后台重试定时器
@@ -173,7 +186,7 @@ export default function TodayOutfit() {
 
   // ── 后台静默重试：分阶段递减策略 ──
   useEffect(() => {
-    if (!weatherReady) return;
+    if (!weatherReady || weatherUnavailable || locationFallback) return;
 
     const cancelRef = { cancelled: false };
     retryCountRef.current = 0;
@@ -216,7 +229,7 @@ export default function TodayOutfit() {
       cancelRef.cancelled = true;
       if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     };
-  }, [weatherReady, retryKey]);
+  }, [weatherReady, weatherUnavailable, locationFallback, retryKey]);
 
   // ── 诊断：forecast 状态变化时输出日志 ──
   useEffect(() => {
@@ -377,44 +390,33 @@ export default function TodayOutfit() {
   };
 
   const handleToggleFavorite = async () => {
-    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品", duration: 1000 }); return; }
+    if (savingFavorite) return;
+    if (recommendedItems.length === 0) {
+      toast({ title: "请先添加穿搭单品", duration: 1000 });
+      return;
+    }
+    setSavingFavorite(true);
+    const date = localDateStr(new Date());
     const becoming = !isFavorited;
-    setIsFavorited(becoming);
-    if (becoming) {
-      // Favoriting — capture thumbnail + persist
-      let thumb = shareThumbnail;
-      if (!thumb) {
-        try { thumb = await generateOutfitThumbnail(); }
-        catch (error: unknown) {
-          console.warn("[TodayOutfit] 收藏缩略图生成失败，将保存无缩略图版本", error);
-          thumb = '';
-        }
+    try {
+      const remaining = loadFavorites().filter((favorite) => favorite.date !== date);
+      if (becoming) {
+        const thumbnail = await generateOutfitThumbnail();
+        remaining.unshift({
+          date, items: [...recommendedItems], scene: scene || undefined,
+          season: season || undefined, thumbnail: thumbnail || "",
+          favoritedAt: new Date().toISOString(),
+        });
       }
-      const favs = loadFavorites();
-      const ds = localDateStr(new Date());
-      favs.unshift({
-        date: ds,
-        items: [...recommendedItems],
-        scene: scene || undefined,
-        season: season || undefined,
-        thumbnail: thumb || '',
-        favoritedAt: new Date().toISOString(),
-      });
-      void saveFavoritesCloud(favs).catch((error: unknown) => {
-        console.warn("[TodayOutfit] 收藏云端保存失败，改存本地", error);
-        saveLocalFavorites(favs);
-      });
-      toast({ title: "已收藏", duration: 1000 });
-    } else {
-      // Unfavoriting
-      const favs = loadFavorites();
-      const ds = localDateStr(new Date());
-      const filtered = favs.filter(f => f.date !== ds);
-      void saveFavoritesCloud(filtered).catch((error: unknown) => {
-        console.warn("[TodayOutfit] 取消收藏云端保存失败，改存本地", error);
-        saveLocalFavorites(filtered);
-      });
-      toast({ title: "已取消收藏", duration: 1000 });
+      await saveFavoritesCloud(remaining);
+      setIsFavorited(becoming);
+      toast({ title: hasPendingRecords("favorites") ? "收藏已更新到本机，待同步" : becoming ? "已收藏" : "已取消收藏", duration: 1500 });
+    } catch (error: unknown) {
+      const saved = loadFavorites().some((favorite) => favorite.date === date);
+      setIsFavorited(saved);
+      toast({ title: "本机收藏已更新，云端待重试", description: error instanceof Error ? error.message : "请检查网络" });
+    } finally {
+      setSavingFavorite(false);
     }
   };
 
@@ -474,27 +476,30 @@ export default function TodayOutfit() {
   };
 
   const handleSaveOutfit = async () => {
-    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品", duration: 1000 }); return; }
-    const ds = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const items = [...recommendedItems];
-
-    // 1. 生成缩略图（与收藏/日历完全相同的函数）
-    let thumbnail: string | undefined;
-    try {
-      thumbnail = await generateOutfitThumbnail() || undefined;
-    } catch (error: unknown) {
-      console.warn("[TodayOutfit] 穿搭记录缩略图生成失败，将保存无缩略图版本", error);
+    if (savingOutfit) return;
+    if (recommendedItems.length === 0) {
+      toast({ title: "请先添加穿搭单品", duration: 1000 });
+      return;
     }
-    const r: OutfitRecord = { date: ds, items, weather: { temp: weather.temp, desc: weather.description, icon: weather.icon }, style: outfitStyle || undefined, season: season || undefined, scene: scene || undefined, thumbnail };
-    const o = loadOutfits();
-    const idx = o.findIndex(x => x.date === ds);
-    if (idx >= 0) o[idx] = r;
-    else o.push(r);
-    void saveOutfits([...o]).catch((error: unknown) => {
-      console.warn("[TodayOutfit] 穿搭记录云端保存失败，改存本地", error);
-      saveLocalOutfits(o);
-    });
-    toast({ title: "保存成功", duration: 1000 });
+    setSavingOutfit(true);
+    try {
+      const date = localDateStr(new Date());
+      const thumbnail = await generateOutfitThumbnail() || undefined;
+      const record: OutfitRecord = {
+        date, items: [...recommendedItems],
+        weather: !weatherReady || weatherLoading || weatherUnavailable ? undefined : { temp: weather.temp, desc: weather.description, icon: weather.icon },
+        style: outfitStyle || undefined, season: season || undefined,
+        scene: scene || undefined, thumbnail,
+      };
+      const records = loadOutfits().filter((outfit) => outfit.date !== date);
+      await saveOutfits([...records, record]);
+      setOutfitHistory([...loadOutfits()].sort((a, b) => b.date.localeCompare(a.date)));
+      toast({ title: hasPendingRecords("outfits") ? "已保存到本机，待云端同步" : "穿搭已保存", duration: 1500 });
+    } catch (error: unknown) {
+      toast({ title: hasPendingRecords("outfits") ? "已保存到本机，联网后自动同步" : "穿搭尚未保存，请重试", description: error instanceof Error ? error.message : "请重试" });
+    } finally {
+      setSavingOutfit(false);
+    }
   };
 
   const handleHistoryReuse = useCallback((rec: { items: ClothingItem[]; date: string }) => {
@@ -523,6 +528,7 @@ export default function TodayOutfit() {
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="flex items-center gap-1">
             <button
+              aria-label="刷新天气"
               onClick={() => { loadWeather(); setRetryKey(k => k + 1); }}
               disabled={weatherLoading}
               className="rounded-full p-1 hover:bg-neutral-200 transition-colors shrink-0 -ml-1"
@@ -534,6 +540,8 @@ export default function TodayOutfit() {
                 <Loader2 size={16} className="animate-spin text-neutral-300" />
                 <span className="text-xs text-neutral-400">定位中…</span>
               </>
+            ) : weatherUnavailable ? (
+              <button onClick={() => void loadWeather()} className="text-xs text-neutral-500">天气暂不可用，点击重试</button>
             ) : (
               <button
                 onClick={() => setShowForecast(v => !v)}
@@ -643,31 +651,31 @@ export default function TodayOutfit() {
           className="absolute right-[12px] z-10 flex flex-col gap-3"
           style={{ top: '0.5rem', bottom: '0.5rem', justifyContent: 'center' }}
         >
-          <button data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+          <button aria-label="选择衣物" data-keep-wardrobe onClick={() => togglePanel("wardrobe")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showWardrobe ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
             <HangerIcon size={iconS} />
           </button>
-          <button onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+          <button aria-label="历史搭配" onClick={() => togglePanel("history")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${activePanel === "history" ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
             <HistoryIcon size={iconS} />
           </button>
-          <button onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
+          <button aria-label="智能推荐" onClick={() => togglePanel("recommend")} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${showRecommend ? "bg-neutral-200 text-neutral-600" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm"}`}>
             <Sparkles size={iconS} />
           </button>
-          <button data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
+          <button aria-label="撤销搭配调整" data-keep-wardrobe onClick={handleUndo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${undoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={undoStack.length === 0}>
             <Undo2 size={iconS} />
           </button>
-          <button data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
+          <button aria-label="重做搭配调整" data-keep-wardrobe onClick={handleRedo} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${redoStack.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={redoStack.length === 0}>
             <Redo2 size={iconS} />
           </button>
-          <button data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
+          <button disabled={savingFavorite} aria-label="收藏搭配" data-keep-wardrobe onClick={handleToggleFavorite} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${isFavorited ? "bg-red-50 text-red-400 border border-red-200 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`}>
             <Heart size={iconS} fill={isFavorited ? "currentColor" : "none"} />
           </button>
-          <button data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
+          <button aria-label="清空搭配" data-keep-wardrobe onClick={handleClearCanvas} className={`min-h-0 w-[40px] h-[40px] rounded-full flex items-center justify-center transition-all ${recommendedItems.length === 0 ? "bg-white text-neutral-300 border border-neutral-100 shadow-sm" : "bg-white text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200"}`} disabled={recommendedItems.length === 0}>
             <Trash2 size={iconS} />
           </button>
-          <button data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+          <button disabled={savingOutfit} aria-label="保存穿搭" data-keep-wardrobe onClick={handleSaveOutfit} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
             <CheckSquare size={iconS} />
           </button>
-          <button onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
+          <button aria-label="分享穿搭" onClick={handleOpenShare} className="min-h-0 w-[40px] h-[40px] rounded-full bg-white flex items-center justify-center text-neutral-400 border border-neutral-200 shadow-sm hover:bg-neutral-200 transition-colors">
             <Share2 size={iconS} />
           </button>
         </div>
@@ -826,7 +834,7 @@ export default function TodayOutfit() {
         thumbnail={shareThumbnail}
         contentKey={shareThumbnailKey}
         preparing={sharePreparing}
-        weather={{ temp: weather.temp, desc: weather.description, icon: weather.icon }}
+        weather={!weatherReady || weatherLoading || weatherUnavailable ? undefined : { temp: weather.temp, desc: weather.description, icon: weather.icon }}
         scene={scene}
         outfitStyle={outfitStyle}
         season={season}

@@ -141,7 +141,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfilesState] = useState<UserProfile[]>(loadProfiles());
   const [currentTheme, setCurrentTheme] = useState(() => localStorage.getItem("sk_theme") || "white");
 
-  const activeProfile = profiles.find(p => p.id === settings.activeProfileId) || profiles[0];
+  const activeProfile = profiles.find(p => p.id === settings.activeProfileId) || { id: settings.activeProfileId || "default", name: "自己" };
 
   useEffect(() => {
     applyTheme(currentTheme);

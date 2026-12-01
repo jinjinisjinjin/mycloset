@@ -1,3 +1,4 @@
+import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { bboxTrim, normalizeTransparentCanvas, processClothingImage } from "@/lib/processClothing";
 import { ArrowLeft, Plus, Trash2, Eye, EyeOff, Loader2, ImagePlus, X, Settings2, Lightbulb, BadgeAlert, Sparkles, CheckCircle2 } from "lucide-react";
@@ -48,6 +49,7 @@ export default function Wardrobe() {
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const addFormRef = useRef<HTMLDivElement>(null);
+  const classificationEditedRef = useRef(false);
   const uploadShellRef = useRef<HTMLDivElement>(null);
   const processingRunRef = useRef(false);
   const processImageRef = useRef<(() => Promise<void>) | null>(null);
@@ -66,6 +68,7 @@ export default function Wardrobe() {
   const [newScene, setNewScene] = useState<string[]>([]);
   const [newPurchaseDate, setNewPurchaseDate] = useState("");
   const [autoTagging, setAutoTagging] = useState(false);
+  const [autoTagApplied, setAutoTagApplied] = useState(false);
   // 自定义选项输入
   const [customCatInput, setCustomCatInput] = useState("");
   const [customMatInput, setCustomMatInput] = useState("");
@@ -149,7 +152,7 @@ export default function Wardrobe() {
   useEffect(() => {
     let cancelled = false;
     syncLoad().then((cloudItems) => {
-      if (cancelled || !cloudItems || cloudItems.length === 0) return;
+      if (cancelled || !cloudItems) return;
       setItems(cloudItems);
       saveWardrobe(cloudItems);
     });
@@ -187,9 +190,11 @@ export default function Wardrobe() {
   // 失败（Edge Function 未部署 / 超时 / 额度用尽）则静默回退到手动选择，不打断流程。
   useEffect(() => {
     if (!batchClassifyMode) return;
+    setAutoTagApplied(false);
     const img = currentBatchTransparentRef.current;
-    if (!img) return;
+    if (!img || !isCloudSyncEnabled()) return;
     let cancelled = false;
+    classificationEditedRef.current = false;
     setAutoTagging(true);
     // 先清空上一次残留，避免旧标签混入
     setNewCategory("");
@@ -199,7 +204,8 @@ export default function Wardrobe() {
     setNewSeason("");
     autoTagImage(img)
       .then((tags) => {
-        if (cancelled) return;
+        if (cancelled || classificationEditedRef.current) return;
+        setAutoTagApplied(true);
         if (tags.category) setNewCategory(tags.category);
         if (tags.color) setNewColor(tags.color);
         const merged = Array.from(new Set([...tags.tags, ...tags.style])).slice(0, 12);
@@ -301,9 +307,10 @@ export default function Wardrobe() {
     const startIndex = uploadedPreviews.length;
     const readers = files.map(
       (file) =>
-        new Promise<string>((resolve) => {
+        new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = (ev) => resolve(ev.target?.result as string);
+          reader.onerror = () => reject(new Error("图片读取失败，请重新选择"));
           reader.readAsDataURL(file);
         })
     );
@@ -905,22 +912,8 @@ export default function Wardrobe() {
       setUploadedPreviews(preparedPreviews.length ? [...preparedPreviews] : [...originalPreviews]);
       setCropSelectionIndex(nextIdx);
     } else {
-      // 全部完成 → 批量保存已收录的单品
       const allItems = [...batchAccumulatorRef.current];
-      const currentItems = loadWardrobe();
-      const updated = [...currentItems, ...allItems];
-      setItems(updated);
-      saveWardrobe(updated);
-      allItems.forEach((it) => void syncInsert(it).catch((error: unknown) => {
-        console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
-      }));
-      allItems.forEach((it) => {
-        if (it.imageUrl && !it.imageUrl.startsWith("local://")) {
-          void cacheUploadPreview(it.id, it.imageUrl).catch((error: unknown) => {
-            console.warn(`[Wardrobe] 单品 ${it.id} 图片缓存失败`, error);
-          });
-        }
-      });
+      setItems(loadWardrobe());
       toast({ title: "✅ 全部添加完成", description: `共 ${allItems.length} 张图片已加入衣橱` });
       batchAccumulatorRef.current = [];
       setBatchClassifyMode(false);
@@ -931,6 +924,7 @@ export default function Wardrobe() {
 
   /** 批量模式：分类确认 → 下一张或批量保存 */
   const handleBatchClassifyNext = async () => {
+    const accountScope = syncScope();
     if (isUploading) return;
     // 当前图已被取消（newImage 为空，例如点了卡片右上角 X）→ 直接跳过这张进入下一张/结束
     if (!newImage) { advanceToNextOrFinish(); return; }
@@ -947,9 +941,11 @@ export default function Wardrobe() {
     try {
       if (imageUrl && !imageUrl.startsWith("https://")) {
         imageUrl = await uploadToStorage(imageUrl, itemId, "main");
+        if (accountScope !== syncScope()) return;
       }
       if (transparentUrl && !transparentUrl.startsWith("https://")) {
         transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
+        if (accountScope !== syncScope()) return;
       }
     } catch (error: unknown) {
       console.warn("[Wardrobe] 云端图片上传失败，保留本地图片继续保存", error);
@@ -968,6 +964,11 @@ export default function Wardrobe() {
       purchaseDate: newPurchaseDate || undefined,
       tempRange: [10, 28], addedAt: new Date().toISOString(),
     };
+    if (accountScope !== syncScope()) return;
+    const updated = [...loadWardrobe(), item];
+    if (!saveWardrobe(updated)) throw new Error("本机存储空间不足，当前图片尚未保存");
+    setItems(updated);
+    void syncInsert(item);
     batchAccumulatorRef.current.push(item);
     advanceToNextOrFinish();
     setIsUploading(false);
@@ -982,6 +983,7 @@ export default function Wardrobe() {
    * 裁剪队列全部完成后，批量添加到衣橱
    */
   const batchAddAll = async (items: Array<{ url: string; transparentUrl?: string }>) => {
+    const accountScope = syncScope();
     if (items.length === 0) return;
     const currentItems = loadWardrobe();
 
@@ -996,9 +998,11 @@ export default function Wardrobe() {
       try {
         if (imageUrl && !imageUrl.startsWith("https://")) {
           imageUrl = await uploadToStorage(imageUrl, itemId, "main");
+        if (accountScope !== syncScope()) return;
         }
         if (transparentUrl && !transparentUrl.startsWith("https://")) {
           transparentUrl = await uploadToStorage(transparentUrl, itemId, "transparent");
+        if (accountScope !== syncScope()) return;
         }
       } catch (error: unknown) {
         console.warn("[Wardrobe] 批量上传云端失败，保留本地图片继续保存", error);
@@ -1055,6 +1059,7 @@ export default function Wardrobe() {
   };
 
   const handleAdd = async () => {
+    const accountScope = syncScope();
     if (isUploading) return;
     if (!newCategory) {
       toast({ title: "请先选择衣物品类" });
@@ -1075,6 +1080,7 @@ export default function Wardrobe() {
       if (newImage && !newImage.startsWith("https://")) {
         toast({ title: "📤 上传图片到云端..." });
         imageUrl = await uploadToStorage(newImage, itemId, "main");
+        if (accountScope !== syncScope()) return;
       }
       if (transparentSrc && !transparentSrc?.startsWith("https://")) {
         transparentUrl = await uploadToStorage(transparentSrc, itemId, "transparent");
@@ -1103,10 +1109,11 @@ export default function Wardrobe() {
       scene: newScene.length > 0 ? newScene.join("、") : undefined,
       purchaseDate: newPurchaseDate || undefined,
     };
-    const updated = [...items, item];
+    if (accountScope !== syncScope()) return;
+    const updated = [...loadWardrobe(), item];
     try {
+      if (!saveWardrobe(updated)) throw new Error("本机存储空间不足，尚未保存");
       setItems(updated);
-      saveWardrobe(updated);
       // Sync to Supabase (best-effort, never blocks)
       void syncInsert(item).catch((error: unknown) => {
         console.warn(`[Wardrobe] 单品 ${item.id} 云端同步失败`, error);
@@ -1140,8 +1147,8 @@ export default function Wardrobe() {
     if (!showDeleteConfirm) return;
     const id = showDeleteConfirm;
     const updated = items.filter(i => i.id !== id);
+    if (!saveWardrobe(updated)) return;
     setItems(updated);
-    saveWardrobe(updated);
     void syncDelete(id).catch((error: unknown) => {
       console.warn(`[Wardrobe] 单品 ${id} 云端删除失败`, error);
     });
@@ -1262,6 +1269,8 @@ export default function Wardrobe() {
             data-wardrobe-upload-stage
             data-wardrobe-upload-flow={batchClassifyMode ? "classify" : "add"}
             ref={addFormRef}
+            onClickCapture={() => { classificationEditedRef.current = true; }}
+            onChangeCapture={() => { classificationEditedRef.current = true; }}
             className={uploadWorkflowActive
               ? "relative min-h-[100dvh] overflow-x-hidden bg-[#F7F7F7] px-3 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] pt-3"
               : "glass-card relative z-10 mb-3 p-2.5 animate-fade-in"}
@@ -1281,12 +1290,7 @@ export default function Wardrobe() {
                   // 放弃批量：丢弃所有未处理图片，只保留已添加的
                   if (batchAccumulatorRef.current.length > 0) {
                     const currentWardrobe = loadWardrobe();
-                    const updated = [...currentWardrobe, ...batchAccumulatorRef.current];
-                    setItems(updated);
-                    saveWardrobe(updated);
-                    batchAccumulatorRef.current.forEach((it) => void syncInsert(it).catch((error: unknown) => {
-                      console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
-                    }));
+                    setItems(currentWardrobe);
                     toast({ title: `已保存 ${batchAccumulatorRef.current.length} 张`, description: "其余图片已丢弃", duration: 1000 });
                   }
                   batchAccumulatorRef.current = [];
@@ -1324,8 +1328,8 @@ export default function Wardrobe() {
                   <Sparkles size={16} />
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <p className="text-[13px] font-semibold text-blue-800">AI 已自动识别标签</p>
-                  <p className="text-[10px] text-blue-600/80">已为你填好，可直接保存或微调</p>
+                  <p className="text-[13px] font-semibold text-blue-800">{autoTagApplied ? "AI 已自动识别标签" : "请填写衣物标签"}</p>
+                  <p className="text-[10px] text-blue-600/80">{autoTagApplied ? "已为你填好，可直接保存或微调" : "选择类别后即可保存，其他信息可以选填"}</p>
                 </div>
                 <CheckCircle2 size={18} className="ml-auto shrink-0 text-blue-500" />
               </div>
@@ -1793,7 +1797,7 @@ export default function Wardrobe() {
             {settings.priceVisible && item.price > 0 && (
               <p className="text-[10px] text-primary text-center font-medium">¥{item.price}</p>
             )}
-            <button onClick={e => { e.stopPropagation(); handleDelete(item.id); }}
+            <button aria-label={`删除衣物：${item.subCategory || item.name || item.category}`} onClick={e => { e.stopPropagation(); handleDelete(item.id); }}
               className="absolute top-1.5 right-1.5 rounded-full w-5 h-5 flex items-center justify-center bg-white/80 shadow-sm">
               <X size={10} className="text-neutral-400" strokeWidth={2} />
             </button>
@@ -1815,8 +1819,9 @@ export default function Wardrobe() {
           item={editItem}
           onSave={(updated) => {
             const newItems = items.map(i => i.id === updated.id ? updated : i);
+            if (!saveWardrobe(newItems)) return;
             setItems(newItems);
-            saveWardrobe(newItems);
+            void syncUpdate(updated);
             setEditItem(null);
             toast({ title: "已保存修改", duration: 1000 });
           }}

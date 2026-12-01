@@ -1,4 +1,4 @@
-import { toPng } from "html-to-image";
+import { resolveImageSrc } from "./imageCache";
 
 /**
  * ── 统一穿搭缩略图生成 ──
@@ -28,7 +28,7 @@ const JPEG_QUALITY = 0.88;
 async function imgUrlToBase64(src: string): Promise<string> {
   if (src.startsWith("data:")) return src;
   try {
-    const resp = await fetch(src, { mode: "cors" });
+    const resp = await fetch(await resolveImageSrc(src), { mode: "cors" });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
     return new Promise<string>((resolve, reject) => {
@@ -101,7 +101,7 @@ export async function convertAllImagesToBase64(el: HTMLElement): Promise<() => v
 }
 
 /** 从 data URL 创建 Image */
-function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
+export function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -157,6 +157,9 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
   out.width = OUTPUT_SIZE;
   out.height = OUTPUT_SIZE;
   const octx = out.getContext("2d")!;
+
+  octx.fillStyle = BG_COLOR;
+  octx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
 
   const roundedPath = () => {
     octx.beginPath();
@@ -217,34 +220,34 @@ async function cropToSquare(pngDataUrl: string): Promise<string> {
  * 单次截图执行（供 retry 包装调用）
  */
 async function doCapture(el: HTMLElement): Promise<string> {
-  const itemCount = el.querySelectorAll<HTMLElement>('[data-outfit-item]').length || el.children.length;
-  const imgCount = el.querySelectorAll<HTMLImageElement>("img").length;
   const rect = el.getBoundingClientRect();
-  console.log(`[缩略图] 生成模式：截图，画布尺寸：${Math.round(rect.width)}×${Math.round(rect.height)}，衣物数量：${itemCount}，图片数量：${imgCount}`);
-
-  // 核心：所有图片转 Base64（Blob + HTTP 全覆盖）
-  const restore = await convertAllImagesToBase64(el);
-
-  try {
-    // 等一帧让布局稳定
-    await new Promise((r) => setTimeout(r, 100));
-    const pngDataUrl = await toPng(el, {
-      backgroundColor: "#ffffff",
-      pixelRatio: 2,
-      skipFonts: true,
-      filter: (node: Node) => {
-        const el2 = node as HTMLElement;
-        const skipHosts = ["translate", ".gstatic.com", "google"];
-        if (el2.tagName === "LINK" && (el2 as HTMLLinkElement).href && skipHosts.some(h => (el2 as HTMLLinkElement).href.includes(h))) return false;
-        if (el2.tagName === "IMG" && (el2 as HTMLImageElement).src && skipHosts.some(h => (el2 as HTMLImageElement).src.includes(h))) return false;
-        return true;
-      },
-    });
-    if (!pngDataUrl) return "";
-    return await cropToSquare(pngDataUrl);
-  } finally {
-    restore();
+  if (!rect.width || !rect.height) throw new Error("穿搭画布尚未就绪");
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(rect.width * 2);
+  canvas.height = Math.ceil(rect.height * 2);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("无法创建穿搭缩略图");
+  context.scale(2, 2);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, rect.width, rect.height);
+  let drawn = 0;
+  for (const element of el.querySelectorAll<HTMLImageElement>("img")) {
+    const source = element.dataset.originalSrc || element.currentSrc || element.src;
+    if (!source) continue;
+    const image = await loadImageFromDataUrl(await resolveImageSrc(source));
+    const imageRect = element.getBoundingClientRect();
+    if (!imageRect.width || !imageRect.height) continue;
+    const scale = Math.min(imageRect.width / image.naturalWidth, imageRect.height / image.naturalHeight);
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+    context.drawImage(image,
+      imageRect.left - rect.left + (imageRect.width - width) / 2,
+      imageRect.top - rect.top + (imageRect.height - height) / 2,
+      width, height);
+    drawn++;
   }
+  if (!drawn) throw new Error("穿搭图片尚未加载完成");
+  return cropToSquare(canvas.toDataURL("image/png"));
 }
 
 /**
@@ -286,33 +289,8 @@ export async function generateOutfitThumbnail(
 /**
  * 快速预览图（200px 宽，低分辨率，保存即显示）。
  */
-export async function generateQuickPreview(
-  canvasElement?: HTMLElement | null
-): Promise<string> {
-  const el = canvasElement || document.querySelector("[data-outfit-canvas]") as HTMLElement | null;
-  if (!el) return "";
-  try {
-    const restore = await convertAllImagesToBase64(el);
-    try {
-      await new Promise((r) => setTimeout(r, 100));
-      return await toPng(el, {
-        backgroundColor: "#ffffff",
-        pixelRatio: 1,
-        skipFonts: true,
-        filter: (node: Node) => {
-          const el2 = node as HTMLElement;
-          const skipHosts = ["translate", ".gstatic.com", "google"];
-          if (el2.tagName === "LINK" && (el2 as HTMLLinkElement).href && skipHosts.some(h => (el2 as HTMLLinkElement).href.includes(h))) return false;
-          if (el2.tagName === "IMG" && (el2 as HTMLImageElement).src && skipHosts.some(h => (el2 as HTMLImageElement).src.includes(h))) return false;
-          return true;
-        },
-      });
-    } finally {
-      restore();
-    }
-  } catch {
-    return "";
-  }
+export async function generateQuickPreview(canvasElement?: HTMLElement | null): Promise<string> {
+  return generateOutfitThumbnail(canvasElement);
 }
 
 export const captureOutfitThumbnail = generateOutfitThumbnail;

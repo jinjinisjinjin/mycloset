@@ -1,3 +1,4 @@
+import { resolveImageSrc } from "@/lib/imageCache";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -39,9 +40,6 @@ export default function ThumbnailCell({
     setPhase("skeleton");
     console.log((logLabel || "[ThumbnailCell]") + " 加载:", src.slice(0, 100));
 
-    const finalUrl = (src.startsWith("data:") || src.startsWith("blob:"))
-      ? src
-      : src + (src.includes("?") ? "&" : "?") + "t=" + Date.now();
 
     const MAX = 2;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -71,7 +69,11 @@ export default function ThumbnailCell({
 
       img.addEventListener("load", () => done(true), { once: true });
       img.addEventListener("error", () => done(false), { once: true });
-      img.src = finalUrl;
+      void resolveImageSrc(src!).then((url) => {
+        if (loadId.current !== lid) return;
+        if (url) img.src = url;
+        else done(false);
+      }).catch(() => done(false));
 
       // data: URL 可能同步完成
       if (img.complete && img.naturalWidth > 0) {

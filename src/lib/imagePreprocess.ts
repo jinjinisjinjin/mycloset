@@ -13,6 +13,8 @@
  * Orientation 标记二次旋转。这正是用户上传手机实拍衣物照片「倒着 / 斜着」的根因修复。
  */
 
+import { Capacitor } from "@capacitor/core";
+
 const MAX_DIMENSION = 1200; // max width or height after processing (lower for WASM stability)
 const JPEG_QUALITY = 0.88;
 
@@ -27,7 +29,7 @@ async function loadOrientedSource(
 ): Promise<{ source: CanvasImageSource; width: number; height: number }> {
   // Primary path: auto-orient via createImageBitmap (no extra dependency, fully local)
   try {
-    if (typeof createImageBitmap === "function") {
+    if (!Capacitor.isNativePlatform() && typeof createImageBitmap === "function") {
       const blob = await (await fetch(dataUrl)).blob();
       const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
       return { source: bitmap, width: bitmap.width, height: bitmap.height };
@@ -35,7 +37,8 @@ async function loadOrientedSource(
   } catch (e) {
     console.warn("[imagePreprocess] auto-orient failed, falling back to plain <img>:", e);
   }
-  // Fallback path: plain <img> (no orientation fix, but at least won't crash)
+  // Modern Android WebView auto-orients <img>. Keep this decode on native:
+  // parallel ImageBitmap decoding on some Huawei WebViews corrupts canvas pixels.
   return await new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve({ source: img, width: img.width, height: img.height });
@@ -67,12 +70,11 @@ export async function preprocessImage(dataUrl: string): Promise<string> {
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     ctx.drawImage(source, 0, 0, w, h);
 
-    if (source instanceof ImageBitmap) source.close();
-
     const out = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    if (typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap) source.close();
     console.log(`[imagePreprocess] OK ${naturalW}×${naturalH} → ${w}×${h}`);
     return out;
   } catch (e) {
@@ -94,7 +96,7 @@ export async function preprocessImage(dataUrl: string): Promise<string> {
         const canvas = document.createElement("canvas");
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext("2d")!;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
         ctx.drawImage(img, 0, 0, w, h);
         console.log(`[imagePreprocess] legacy fallback OK ${img.width}×${img.height} → ${w}×${h}`);
         resolve(canvas.toDataURL("image/jpeg", JPEG_QUALITY));

@@ -1,8 +1,9 @@
+import CachedImage from "@/components/CachedImage";
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, Camera, Loader2, Plus, X, ChevronDown } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { loadProfile, type UserProfile } from "@/lib/store";
-import { saveProfileSynced, loadProfileSynced } from "@/lib/profileSync";
+import { saveProfileSynced, loadProfileSynced, isProfilePending } from "@/lib/profileSync";
 import { uploadAvatar } from "@/lib/storage";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -193,7 +194,7 @@ export default function EditProfilePage() {
       originalStyleTags.current = saved.styleTags || [];
       originalCustomStyleTags.current = saved.customStyleTags || [];
       console.log("[编辑资料] 保存完成");
-      toast({ title: "资料已保存", duration: 1000 });
+      toast({ title: isProfilePending(saved.id) ? "资料已保存到本机，待云端同步" : "资料已保存", duration: 1500 });
     } catch (error: unknown) {
       console.error("[编辑资料] 保存失败，完整错误:", error);
       toast({ title: "保存失败", description: errorMessage(error) || "请重试", variant: "destructive" });
@@ -258,7 +259,7 @@ export default function EditProfilePage() {
         <label className="cursor-pointer">
           <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-[#E0E0E0] bg-neutral-100 shadow-sm">
             {avatar ? (
-              <img src={avatar} alt="" className="w-full h-full object-cover" />
+              <CachedImage src={avatar} alt="" className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
                 {/* Rabbit SVG */}

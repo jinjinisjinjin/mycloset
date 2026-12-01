@@ -4,12 +4,13 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone } from "@/lib/supabase";
 import { syncLocalToCloud, restoreCloudToLocal } from "@/lib/storage";
+import { isCloudSyncEnabled, setCloudSyncEnabled } from "@/lib/syncPreference";
 import { toast } from "@/hooks/use-toast";
 
 export default function AccountSettingsPage() {
   const navigate = useNavigate();
   const { user, phone, logout, deleteAccount } = useAuth();
-  const [cloudSync, setCloudSync] = useState(true);
+  const [cloudSync, setCloudSync] = useState(isCloudSyncEnabled);
   const [syncing, setSyncing] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
@@ -17,20 +18,30 @@ export default function AccountSettingsPage() {
 
   const handleSyncToCloud = async () => {
     setSyncing(true);
-    const { success, failed } = await syncLocalToCloud();
-    setSyncing(false);
-    toast({ title: `同步完成：${success} 条成功${failed > 0 ? `，${failed} 条失败` : ""}`, duration: 1000 });
+    try {
+      const { success, failed } = await syncLocalToCloud();
+      toast({ title: failed ? `${success} 条同步成功，${failed} 条待重试` : `同步完成，共 ${success} 条`, duration: 2000 });
+    } catch (error: unknown) {
+      toast({ title: "同步未完成，本机数据已保留", description: error instanceof Error ? error.message : "请重试" });
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleRestoreFromCloud = async () => {
     setSyncing(true);
-    const count = await restoreCloudToLocal();
-    setSyncing(false);
-    toast({ title: `从云端恢复了 ${count} 条数据`, duration: 1000 });
+    try {
+      const count = await restoreCloudToLocal();
+      toast({ title: `恢复了 ${count} 条记录`, duration: 1500 });
+    } catch (error: unknown) {
+      toast({ title: "恢复未完成", description: error instanceof Error ? error.message : "请重试" });
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     toast({ title: "已退出登录，本地数据不受影响", duration: 1000 });
     navigate("/profile", { replace: true });
   };
@@ -82,7 +93,16 @@ export default function AccountSettingsPage() {
           <p className="text-sm font-medium text-foreground">云端同步</p>
           <p className="text-xs text-muted-foreground">{cloudSync ? "已开启" : "已关闭"}</p>
         </div>
-        <button onClick={() => setCloudSync((v) => !v)}>
+        <button
+          aria-label="云端同步"
+          role="switch"
+          aria-checked={cloudSync}
+          onClick={() => {
+            const enabled = !cloudSync;
+            if (setCloudSyncEnabled(enabled)) setCloudSync(enabled);
+            else toast({ title: "设置未能保存，请重试", variant: "destructive" });
+          }}
+        >
           {cloudSync ? (
             <ToggleRight size={28} className="text-primary" />
           ) : (
@@ -95,7 +115,7 @@ export default function AccountSettingsPage() {
       <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
         <button
           onClick={handleSyncToCloud}
-          disabled={syncing}
+          disabled={syncing || !cloudSync || !user}
           className="w-full px-4 py-3.5 flex items-center border-b border-[#F0F0F0] hover:bg-neutral-50 transition-colors text-left"
         >
           <span className="flex-1 text-sm text-foreground">{syncing ? "同步中..." : "本地数据同步到云端"}</span>
@@ -103,7 +123,7 @@ export default function AccountSettingsPage() {
         </button>
         <button
           onClick={handleRestoreFromCloud}
-          disabled={syncing}
+          disabled={syncing || !cloudSync || !user}
           className="w-full px-4 py-3.5 flex items-center hover:bg-neutral-50 transition-colors text-left"
         >
           <span className="flex-1 text-sm text-foreground">从云端恢复数据到本机</span>
