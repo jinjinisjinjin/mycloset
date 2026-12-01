@@ -91,7 +91,7 @@ export async function fetchProfileFromCloud(profileUserId: string): Promise<User
     return {
       id: row.user_id, name: row.name || "自己", bio: row.bio || "",
       avatarUrl: row.avatar_url || "", gender: row.gender === "male" ? "male" : "female",
-      height: row.height ?? 165, weight: row.weight ?? 55,
+      height: row.height ?? undefined, weight: row.weight ?? undefined,
       bodyType: row.body_type || undefined,
       shoulder: row.shoulder ?? undefined,
       bust: row.bust ?? undefined,
@@ -116,7 +116,7 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
   const payload = {
     user_id: p.id, name: p.name || "自己", bio: p.bio || "",
     avatar_url: p.avatarUrl || "", gender: p.gender || "female",
-    height: p.height || 165, weight: p.weight || 55,
+    height: p.height ?? null, weight: p.weight ?? null,
     body_type: p.bodyType || null,
     shoulder: p.shoulder || null,
     bust: p.bust || null,

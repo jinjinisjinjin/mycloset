@@ -383,7 +383,7 @@ export default function Wardrobe() {
     setCorrectionQueue(remaining);
     setCropSelectionIndex(null);
     setReprocessIndex(completedIndex);
-    toast({ title: "衣物范围已确认", description: "正在自动开始智能抠图" });
+    toast({ title: "衣物范围已确认", description: "正在自动开始智能抠图", duration: 1000 });
     setAutoProcessAfterCorrection(true);
   };
 
@@ -392,14 +392,14 @@ export default function Wardrobe() {
    */
   const processImage = async () => {
     if (uploadedPreviews.length === 0) {
-      toast({ title: "请先上传衣物照片" });
+      toast({ title: "请先上传衣物照片", duration: 1000 });
       return;
     }
 
     if (reprocessIndex === null && (correctionQueue.length > 0 || cropSelectionIndex !== null)) {
       const nextIndex = correctionQueue[0] ?? cropSelectionIndex;
       if (nextIndex !== null && nextIndex !== undefined) setCropSelectionIndex(nextIndex);
-      toast({ title: "请先选择衣物范围", description: "确认有效衣物区域后再开始抠图" });
+      toast({ title: "请先选择衣物范围", description: "确认有效衣物区域后再开始抠图", duration: 1000 });
       return;
     }
 
@@ -1116,7 +1116,7 @@ export default function Wardrobe() {
           console.warn(`[Wardrobe] 单品 ${item.id} 图片缓存失败`, error);
         });
       }
-      toast({ title: "✅ 已添加到衣橱" });
+      toast({ title: "✅ 已添加到衣橱", duration: 1000 });
       setIsUploading(false);
       resetForm();
     } catch (error: unknown) {
@@ -1287,7 +1287,7 @@ export default function Wardrobe() {
                     batchAccumulatorRef.current.forEach((it) => void syncInsert(it).catch((error: unknown) => {
                       console.warn(`[Wardrobe] 单品 ${it.id} 云端同步失败`, error);
                     }));
-                    toast({ title: `已保存 ${batchAccumulatorRef.current.length} 张`, description: "其余图片已丢弃" });
+                    toast({ title: `已保存 ${batchAccumulatorRef.current.length} 张`, description: "其余图片已丢弃", duration: 1000 });
                   }
                   batchAccumulatorRef.current = [];
                   setBatchClassifyMode(false);
@@ -1818,7 +1818,7 @@ export default function Wardrobe() {
             setItems(newItems);
             saveWardrobe(newItems);
             setEditItem(null);
-            toast({ title: "已保存修改" });
+            toast({ title: "已保存修改", duration: 1000 });
           }}
           onClose={() => setEditItem(null)}
         />

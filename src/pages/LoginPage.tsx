@@ -120,7 +120,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     const result = await quickLogin();
     setQuickLogging(false);
     if (result.ok) {
-      toast({ title: "登录成功" });
+      toast({ title: "登录成功", duration: 1000 });
       if (result.needsPasswordSetup) {
         navigate("/set-password", { state: { mode: "register" }, replace: true });
       } else {
@@ -177,7 +177,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         setHint("验证码已发送，请输入短信中的 6 位验证码（15 分钟内有效）");
         setError("");
       } else {
-        toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱" });
+        toast({ title: authMode === "phone" ? "验证码已发送，请查收短信" : "验证码已发送，请查收邮箱", duration: 1000 });
       }
     } else {
       setError(result.error || "发送失败，请重试");
@@ -199,7 +199,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     setVerifying(false);
     if (result.ok) {
       console.log(`[LoginPage] verify ok, isNewUser=${result.isNewUser} needsPasswordSetup=${result.needsPasswordSetup} resetPasswordMode=${resetPasswordMode}`);
-      toast({ title: "登录成功" });
+      toast({ title: "登录成功", duration: 1000 });
       // 忘记密码流程 → 跳「重设密码」；新注册用户或未设过密码的老用户 → 跳「设置密码」（强制）；否则进主页
       if (resetPasswordMode) {
         navigate("/set-password", { state: { mode: "reset" }, replace: true });
@@ -224,7 +224,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
     const result = await loginWithPassword(phone.startsWith("+") ? phone : `+86${phone}`, pwd);
     setVerifying(false);
     if (result.ok) {
-      toast({ title: "登录成功" });
+      toast({ title: "登录成功", duration: 1000 });
       navigate("/profile", { replace: true });
     } else {
       setError(result.error || "手机号或密码错误");
@@ -262,10 +262,8 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   const identityValid = authMode === "phone" ? /^1[3-9]\d{9}$/.test(phone) : emailValid;
   const canSubmit = identityValid && code.length === 6;
 
-  // 一键登录卡片：记住账号、登录态仍有效、且处于手机号模式（非「忘记密码」流程）时才展示
+  // 一键登录：本机 session 仍有效时，在登录按钮区展示「本机登录 | 获取验证码」双按钮
   const oneClickVisible = remembered.valid && useOneClick && !resetPasswordMode && authMode === "phone";
-  // 普通登录流程：未展示一键卡片时显示（或用户主动选择「使用其他账号」）
-  const showNormal = !oneClickVisible;
 
   const switchMode = (mode: "phone" | "email") => {
     if (mode === authMode) return;
@@ -279,7 +277,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
   };
 
   return (
-    <div className="app-page app-bottom-space relative px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] bg-[#F7F7F7] flex flex-col">
+    <div className="app-page app-bottom-space !pb-0 relative px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] bg-[#F7F7F7] flex flex-col animate-page-enter">
       {/* Top bar */}
       <div className="flex items-center mb-3">
         <button
@@ -312,41 +310,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           <img src="/logo.png" alt="穿什么呀" className="h-full w-full object-cover" />
         </div>
         <p className="text-sm font-semibold text-foreground">穿什么呀</p>
-        {resetPasswordMode && <p className="text-xs text-muted-foreground">验证手机号身份，重设你的登录密码</p>}
       </div>
 
-      {/* 一键登录卡片：记住的账号且登录态仍有效时优先展示 */}
-      {oneClickVisible && (
-        <div className="mb-4 rounded-2xl bg-white shadow-sm px-4 py-4 flex flex-col items-center gap-2.5">
-          <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
-            <User size={24} className="text-primary" />
-          </div>
-          <div className="text-center">
-            <p className="text-sm font-medium text-foreground">{remembered.phone ? maskPhone(remembered.phone) : "已登录账号"}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">已记住此账号，点击一键登录</p>
-          </div>
-          <button
-            onClick={handleOneClickLogin}
-            disabled={quickLogging}
-            className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
-              !quickLogging ? "bg-primary text-white hover:bg-primary/90" : "bg-neutral-200 text-muted-foreground"
-            }`}
-          >
-            {quickLogging ? "登录中..." : "一键登录"}
-          </button>
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setUseOneClick(false)} className="text-xs text-muted-foreground hover:text-primary">
-              使用其他账号
-            </button>
-            <span className="w-px h-3 bg-neutral-200" />
-            <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
-              忘记密码？
-            </button>
-          </div>
-        </div>
-      )}
-
-      {EMAIL_LOGIN_ENABLED && showNormal && (
+      {EMAIL_LOGIN_ENABLED && (
         <div className="mb-4 grid grid-cols-2 rounded-xl bg-neutral-200/70 p-1">
           <button type="button" onClick={() => switchMode("phone")} className={`h-9 rounded-lg text-sm font-medium transition ${authMode === "phone" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>手机号</button>
           <button type="button" onClick={() => switchMode("email")} className={`h-9 rounded-lg text-sm font-medium transition ${authMode === "email" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}>邮箱</button>
@@ -354,7 +320,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
       )}
 
       {/* 手机号登录统一卡片：标签、输入、按钮、忘记密码全部收进一个白框 */}
-      {showNormal && authMode === "phone" && (
+      {authMode === "phone" && (
         <div className="mb-4 rounded-2xl bg-white shadow-sm overflow-hidden">
           {/* 子标签：验证码 / 密码 */}
           {!codeSent && (
@@ -362,14 +328,14 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               <button
                 type="button"
                 onClick={() => { setCodeMode("sms"); setPwd(""); setError(""); setHint(""); }}
-                className={`h-9 rounded-lg text-sm font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
+                className={`h-9 rounded-lg text-xs font-medium transition ${codeMode === "sms" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
               >
                 验证码登录
               </button>
               <button
                 type="button"
                 onClick={() => { setCodeMode("password"); setCode(""); setError(""); setHint(""); }}
-                className={`h-9 rounded-lg text-sm font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
+                className={`h-9 rounded-lg text-xs font-medium transition ${codeMode === "password" ? "bg-white text-foreground shadow-sm" : "text-muted-foreground"}`}
               >
                 密码登录
               </button>
@@ -409,8 +375,12 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                         onClick={() => handleQuickLogin(acct)}
                         className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50 transition-colors group cursor-pointer"
                       >
-                        <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                          <User size={14} className="text-primary" />
+                        <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">
+                          {acct.avatarUrl ? (
+                            <img src={acct.avatarUrl} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <User size={14} className="text-primary" />
+                          )}
                         </div>
                         <span className="flex-1 text-left text-sm text-foreground">{maskPhone(acct.phone)}</span>
                         <button
@@ -464,14 +434,21 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                   )}
                 </div>
                 {codeMode === "password" && !codeSent && (
-                  <div className="flex items-center px-4 border-t border-neutral-100">
-                    <input
-                      type="password"
-                      value={pwd}
-                      onChange={(e) => setPwd(e.target.value)}
-                      placeholder="请输入密码"
-                      className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
-                    />
+                  <div className="border-t border-neutral-100">
+                    <div className="flex items-center px-4">
+                      <input
+                        type="password"
+                        value={pwd}
+                        onChange={(e) => setPwd(e.target.value)}
+                        placeholder="请输入密码"
+                        className="flex-1 py-3 text-sm text-foreground outline-none bg-transparent"
+                      />
+                    </div>
+                    <div className="flex justify-end px-4 pb-2">
+                      <button type="button" onClick={handleForgotPassword} className="text-[10px] text-muted-foreground hover:text-primary">
+                        忘记密码？
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -491,15 +468,10 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
               </div>
             )}
 
-            {/* 找回密码流程提示 */}
-            {resetPasswordMode && codeSent && (
-              <p className="text-xs text-muted-foreground text-center mb-3">验证通过后，将为该手机号重设登录密码</p>
-            )}
-
             {/* 记住账号 */}
             {!codeSent && codeMode === "sms" && (
-              <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-4 w-4 rounded accent-primary" />
+              <label className="mb-3 flex cursor-pointer items-center gap-1.5 text-[11px] text-neutral-400">
+                <input type="checkbox" checked={rememberAccount} onChange={(event) => setRememberAccount(event.target.checked)} className="h-3.5 w-3.5 rounded accent-primary" />
                 记住此账号（仅保存在本机）
               </label>
             )}
@@ -507,29 +479,56 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
             {/* 主操作按钮 */}
             {codeMode === "sms" ? (
               !codeSent ? (
-                <button
-                  onClick={handleSendCode}
-                  disabled={!identityValid || sendingCode || countdown > 0}
-                  className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
-                    identityValid && !sendingCode && countdown === 0
-                      ? "bg-primary text-white hover:bg-primary/90"
-                      : "bg-neutral-200 text-muted-foreground"
-                  }`}
-                >
-                  {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
-                </button>
+                oneClickVisible ? (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      onClick={handleOneClickLogin}
+                      disabled={quickLogging}
+                      className={`h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                        !quickLogging
+                          ? "bg-gradient-to-r from-primary to-primary/85 text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-px"
+                          : "bg-neutral-200 text-muted-foreground"
+                      }`}
+                    >
+                      {quickLogging ? "登录中..." : "一键登录"}
+                    </button>
+                    <button
+                      onClick={handleSendCode}
+                      disabled={!identityValid || sendingCode || countdown > 0}
+                      className={`h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                        identityValid && !sendingCode && countdown === 0
+                          ? "bg-white text-primary border border-primary/80 hover:bg-primary/[0.04]"
+                          : "bg-neutral-200 text-muted-foreground border border-transparent"
+                      }`}
+                    >
+                      {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={handleSendCode}
+                    disabled={!identityValid || sendingCode || countdown > 0}
+                    className={`w-full h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                      identityValid && !sendingCode && countdown === 0
+                        ? "bg-gradient-to-r from-primary to-primary/85 text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-px"
+                        : "bg-neutral-200 text-muted-foreground"
+                    }`}
+                  >
+                    {sendingCode ? "发送中..." : countdown > 0 ? `${countdown}秒后重发` : "获取验证码"}
+                  </button>
+                )
               ) : (
                 <>
                   <button
                     onClick={handleVerify}
                     disabled={!canSubmit || verifying}
-                    className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
+                    className={`w-full h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
                       canSubmit && !verifying
-                        ? "bg-primary text-white hover:bg-primary/90"
+                        ? "bg-gradient-to-r from-primary to-primary/85 text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-px"
                         : "bg-neutral-200 text-muted-foreground"
                     }`}
                   >
-                    {verifying ? "验证中..." : resetPasswordMode ? "验证并重置" : "登录/注册"}
+                    {verifying ? "验证中..." : resetPasswordMode ? "验证并重置" : "登录 / 注册"}
                   </button>
                   <button type="button" onClick={() => { setCodeSent(false); setCode(""); setCountdown(0); setError(""); setHint(""); }} className="mt-2 w-full text-xs text-muted-foreground hover:text-primary">
                     更换手机号
@@ -537,30 +536,50 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
                 </>
               )
             ) : (
-              <button
-                onClick={handlePasswordLogin}
-                disabled={!identityValid || !pwd || verifying}
-                className={`w-full h-11 rounded-xl text-sm font-medium transition-colors ${
-                  identityValid && pwd && !verifying
-                    ? "bg-primary text-white hover:bg-primary/90"
-                    : "bg-neutral-200 text-muted-foreground"
-                }`}
-              >
-                {verifying ? "登录中..." : "登录"}
-              </button>
+              oneClickVisible ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    onClick={handleOneClickLogin}
+                    disabled={quickLogging}
+                    className={`h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                      !quickLogging
+                        ? "bg-gradient-to-r from-primary to-primary/85 text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-px"
+                        : "bg-neutral-200 text-muted-foreground"
+                    }`}
+                  >
+                    {quickLogging ? "登录中..." : "一键登录"}
+                  </button>
+                  <button
+                    onClick={handlePasswordLogin}
+                    disabled={!identityValid || !pwd || verifying}
+                    className={`h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                      identityValid && pwd && !verifying
+                        ? "bg-white text-primary border border-primary/80 hover:bg-primary/[0.04]"
+                        : "bg-neutral-200 text-muted-foreground border border-transparent"
+                    }`}
+                  >
+                    {verifying ? "登录中..." : "登录"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={handlePasswordLogin}
+                  disabled={!identityValid || !pwd || verifying}
+                  className={`w-full h-10 rounded-2xl text-xs font-medium transition-all active:scale-[0.98] ${
+                    identityValid && pwd && !verifying
+                      ? "bg-gradient-to-r from-primary to-primary/85 text-white shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-px"
+                      : "bg-neutral-200 text-muted-foreground"
+                  }`}
+                >
+                  {verifying ? "登录中..." : "登录"}
+                </button>
+              )
             )}
-
-            {/* 忘记密码 */}
-            <div className="mt-2 flex justify-center">
-              <button type="button" onClick={handleForgotPassword} className="text-xs text-muted-foreground hover:text-primary">
-                忘记密码？
-              </button>
-            </div>
           </div>
         </div>
       )}
 
-      {EMAIL_LOGIN_ENABLED && authMode === "email" && showNormal && (
+      {EMAIL_LOGIN_ENABLED && authMode === "email" && (
         <div className="mb-4 rounded-2xl bg-white shadow-sm overflow-hidden p-3">
           <div className="mb-3 rounded-xl bg-neutral-50 border border-neutral-100 overflow-hidden">
             <input
@@ -606,19 +625,19 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </div>
         <button
           onClick={handleWechatLogin}
-          disabled={wechatLoading}
-          className={`w-full h-11 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-            !wechatLoading
-              ? "bg-[#07C160] text-white hover:bg-[#06AD56]"
-              : "bg-neutral-200 text-muted-foreground"
+          disabled={!agreed || wechatLoading}
+          className={`flex h-11 w-full items-center justify-center gap-2 rounded-2xl border text-sm font-medium transition-colors ${
+            agreed && !wechatLoading
+              ? "border-[#E1DED7] bg-[#ECECEA] text-[#4B4A46] hover:bg-[#E7E7E4]"
+              : "border-[#E8E4DB] bg-[#F1EFEA] text-[#AAA69E] cursor-not-allowed"
           }`}
         >
-          {wechatLoading ? "跳转中..." : (<><span className={!wechatLoading ? "text-white" : "text-muted-foreground"}><WechatIcon /></span>微信登录</>)}
+          {wechatLoading ? "跳转中..." : (<><span className={agreed ? "text-[#07A954]" : "text-[#AAA69E]"}><WechatIcon /></span>微信登录</>)}
         </button>
       </div>
 
       {/* Agreement：放在页面底部 */}
-      <div className="flex items-center gap-2 mt-4 px-1">
+      <div className="flex items-center gap-2 mt-1 px-1">
         <input
           id="login-agreement"
           type="checkbox"
@@ -626,7 +645,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
           onChange={(e) => setAgreed(e.target.checked)}
           className="w-4 h-4 accent-primary rounded"
         />
-        <span className="text-xs text-muted-foreground">
+        <span className="text-[11px] text-muted-foreground">
           <label htmlFor="login-agreement" className="cursor-pointer">我已阅读并同意</label>
           <button onClick={() => navigate("/terms")} className="text-primary mx-0.5">《用户协议》</button>
           和
@@ -634,7 +653,7 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
         </span>
       </div>
 
-      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto w-[min(280px,85vw)] pt-8 opacity-80 pointer-events-none select-none" />
+      <img src="/corner-rabbit.png" alt="" className="mx-auto mt-auto mb-4 w-[min(280px,85vw)] opacity-80 pointer-events-none select-none" />
       <img src="/wardrobe-rabbit.png" alt="" className="absolute right-5 top-5 w-16 opacity-75 pointer-events-none select-none" />
     </div>
   );

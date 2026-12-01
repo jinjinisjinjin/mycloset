@@ -32,6 +32,7 @@ const SAVED_ACCOUNTS_KEY = "sk_saved_accounts";
 export interface SavedAccount {
   phone: string;      // 完整手机号，如 +8613800138000
   lastLoginAt: number; // timestamp
+  avatarUrl?: string; // 头像 URL（登录/编辑头像时更新）
 }
 
 function normalizeChinesePhone(phone: string): string | null {
@@ -61,15 +62,16 @@ export function loadSavedAccounts(): SavedAccount[] {
   }
 }
 
-export function saveAccount(phone: string): void {
+export function saveAccount(phone: string, avatarUrl?: string): void {
   const normalized = normalizeChinesePhone(phone);
   if (!normalized) return;
   const accounts = loadSavedAccounts();
   const idx = accounts.findIndex((a) => a.phone === normalized);
   if (idx >= 0) {
     accounts[idx].lastLoginAt = Date.now();
+    if (avatarUrl !== undefined) accounts[idx].avatarUrl = avatarUrl;
   } else {
-    accounts.push({ phone: normalized, lastLoginAt: Date.now() });
+    accounts.push({ phone: normalized, lastLoginAt: Date.now(), avatarUrl });
   }
   // 按最近登录排序，最多保留 5 条
   accounts.sort((a, b) => b.lastLoginAt - a.lastLoginAt);

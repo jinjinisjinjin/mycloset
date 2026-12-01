@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, Cloud, CloudOff, LogIn, LogOut, Lock } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, LogOut, Lock, CloudOff } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -38,7 +38,6 @@ import {
 import { loadProfileSynced, saveProfileSynced } from "@/lib/profileSync";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import { maskPhone } from "@/lib/supabase";
 import { uploadAvatar } from "@/lib/storage";
 
 const DEFAULT_AVATAR = "";
@@ -47,7 +46,7 @@ const DEFAULT_BIO = "每一件衣服都值得记录";
 
 export default function ProfilePage() {
   const navigate = useNavigate();
-  const { user, phone, logout } = useAuth();
+  const { user, logout } = useAuth();
 
   // ── Profile state (cloud-first on mount) ──
   const [profile, setProfile] = useState<UserProfile>(() => {
@@ -193,7 +192,6 @@ export default function ProfilePage() {
   // ── Menu items ──
   const menuItems = [
     { icon: Pencil, label: "编辑资料", path: "/profile/edit" },
-    { icon: Palette, label: "偏好风格", path: "/profile/style" },
     { icon: Info, label: "关于我们", path: "/profile/about" },
     // 修改密码仅登录后可见（需要登录态 JWT 才能调用 set-password）
     ...(user ? [{ icon: Lock, label: "修改密码", path: "/set-password" }] : []),
@@ -281,25 +279,28 @@ export default function ProfilePage() {
             >
               {profile.bio || DEFAULT_BIO}
             </p>
-            {/* Login status */}
-            {user ? (
-              <button
-                onClick={() => navigate("/settings")}
-                className="flex items-center gap-1 text-xs text-primary mt-0.5 hover:underline"
-              >
-                <Cloud size={12} /> {maskPhone(phone || "")} · 已开启云端同步
-              </button>
-            ) : (
-              <button
-                onClick={() => navigate("/login")}
-                className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5 hover:text-primary transition-colors"
-              >
-                <CloudOff size={12} /> 未登录，数据仅保存在本机 <LogIn size={10} className="ml-1" /> 登录
-              </button>
-            )}
           </>
         )}
       </div>
+
+      {/* 游客模式提示 + 登录入口 */}
+      {!user && (
+        <div className="bg-gradient-to-r from-primary/10 to-primary/5 rounded-2xl shadow-sm p-4 flex items-center gap-3 mb-4">
+          <div className="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
+            <CloudOff size={18} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-foreground">未登录</p>
+            <p className="text-xs text-muted-foreground leading-tight">数据仅保存在本机，登录后可多端同步</p>
+          </div>
+          <button
+            onClick={() => navigate("/login")}
+            className="shrink-0 bg-primary text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-primary/90 active:scale-95 transition-all"
+          >
+            登录
+          </button>
+        </div>
+      )}
 
       {/* ═══════ 区域二：穿搭数据看板 ═══════ */}
       <div className="bg-white rounded-2xl shadow-sm p-5 mb-4">

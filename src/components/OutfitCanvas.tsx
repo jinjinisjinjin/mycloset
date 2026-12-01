@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { useMemo, useState, useEffect } from "react";
 import type { ClothingItem } from "@/lib/store";
 import { autoCropImage } from "@/lib/autoCrop";
 import { ONE_PIECE_GROUP, classifyGroup } from "@/lib/categoryGroups";
@@ -9,46 +9,75 @@ interface OutfitCanvasProps {
   onItemClick?: (item: ClothingItem) => void;
 }
 
-/** Auto-cropped image — trims white/transparent padding on mount */
-function CroppedImage({ src, alt, className = "" }: { src: string; alt: string; className?: string }) {
+/** Auto-cropped image — trims white/transparent padding on mount.
+ *  裁剪结果是自包含的 data URL，直接作为最终显示源（originalSrc 也传它），
+ *  避免被 CachedImage 的 originalSrc 逻辑用原图覆盖；跨 App 重启/清空再推荐都稳定可渲染。 */
+function CroppedImage({ src, alt, className = "", onError }: { src: string; alt: string; className?: string; onError?: () => void }) {
   const [cropped, setCropped] = useState<string | null>(null);
-  const mountedRef = useRef(true);
 
   useEffect(() => {
-    mountedRef.current = true;
+    let active = true;
     autoCropImage(src).then((url) => {
-      if (mountedRef.current) setCropped(url);
+      if (active) setCropped(url);
     });
-    return () => { mountedRef.current = false; };
+    return () => { active = false; };
   }, [src]);
 
   if (cropped) {
-    return <CachedImage src={cropped} alt={alt} className={`w-full h-full object-contain ${className}`} originalSrc={src} />;
+    return (
+      <CachedImage
+        src={cropped}
+        alt={alt}
+        className={`w-full h-full object-contain ${className}`}
+        originalSrc={cropped}
+        onError={onError}
+      />
+    );
   }
-  return <CachedImage src={src} alt={alt} className={`w-full h-full object-contain ${className}`} originalSrc={src} />;
+  return (
+    <CachedImage
+      src={src}
+      alt={alt}
+      className={`w-full h-full object-contain ${className}`}
+      originalSrc={src}
+      onError={onError}
+    />
+  );
 }
 
 function ItemThumb({ item, onClick, style }: { item: ClothingItem; onClick?: (item: ClothingItem) => void; style: React.CSSProperties }) {
   // 平铺画布优先使用透明商品图，避免白色方块遮挡搭配背景。
   // 旧数据没有 transparentUrl 时仍兼容白底 imageUrl。
-  const src = item.transparentUrl || item.imageUrl || undefined;
+  const primary = item.transparentUrl || item.imageUrl || "";
+  const secondary =
+    item.transparentUrl && item.imageUrl && item.transparentUrl !== item.imageUrl
+      ? item.imageUrl
+      : undefined;
+  const [currentSrc, setCurrentSrc] = useState(primary);
+
+  // 切换单品时重置当前显示源
+  useEffect(() => { setCurrentSrc(primary); }, [primary]);
+
+  if (!currentSrc) {
+    return (
+      <div className="w-full h-full flex items-center justify-center">
+        <span className="text-[10px] text-neutral-300 truncate px-1">{item.name || item.category}</span>
+      </div>
+    );
+  }
+
   return (
     <button
       onClick={() => onClick?.(item)}
       className="shrink-0 transition-transform hover:scale-105"
       style={style}
     >
-      {src ? (
-        <CroppedImage
-          src={src}
-          alt=""
-          className="drop-shadow-[0_3px_5px_rgba(0,0,0,0.12)]"
-        />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center">
-          <span className="text-[10px] text-neutral-300 truncate px-1">{item.name || item.category}</span>
-        </div>
-      )}
+      <CroppedImage
+        src={currentSrc}
+        alt=""
+        className="drop-shadow-[0_3px_5px_rgba(0,0,0,0.12)]"
+        onError={() => { if (secondary) setCurrentSrc(secondary); }}
+      />
     </button>
   );
 }

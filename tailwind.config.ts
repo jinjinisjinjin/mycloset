@@ -83,6 +83,10 @@ export default {
           from: { transform: "translateX(-100%)" },
           to: { transform: "translateX(0)" },
         },
+        "page-enter": {
+          from: { opacity: "0", transform: "translateY(12px) scale(0.97)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
         "dropdown-in": {
           from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
@@ -101,6 +105,7 @@ export default {
         "accordion-up": "accordion-up 0.2s ease-out",
         "fade-in": "fade-in 0.4s ease-out",
         "slide-in-left": "slide-in-left 0.3s ease-out",
+        "page-enter": "page-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1)",
         "dropdown-in": "dropdown-in 0.15s ease-out",
         "dropdown-out": "dropdown-out 0.1s ease-out",
         "shimmer": "shimmer 1.8s ease-in-out infinite",

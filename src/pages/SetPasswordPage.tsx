@@ -85,7 +85,7 @@ export default function SetPasswordPage() {
       const result = await setPassword(pwd, oldPwd);
       setSubmitting(false);
       if (result.ok) {
-        toast({ title: "密码修改成功" });
+        toast({ title: "密码修改成功", duration: 1000 });
         navigate(-1);
       } else {
         setError(result.error || "密码修改失败，请重试");
@@ -100,7 +100,7 @@ export default function SetPasswordPage() {
       const result = await setPassword(pwd);
       setSubmitting(false);
       if (result.ok) {
-        toast({ title: "密码设置成功" });
+        toast({ title: "密码设置成功", duration: 1000 });
         navigate("/profile", { replace: true });
       } else {
         setError(result.error || "密码设置失败，请重试");

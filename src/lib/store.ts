@@ -231,8 +231,8 @@ export interface UserProfile {
   bio?: string;
   avatarUrl?: string;
   gender?: "male" | "female";
-  height: number;
-  weight: number;
+  height?: number;
+  weight?: number;
   bodyType?: string;
   shoulder?: number;
   bust?: number;
@@ -539,7 +539,7 @@ export function saveOutfits(records: OutfitRecord[]): boolean {
 export function loadProfiles(): UserProfile[] {
   const data = localStorage.getItem(KEYS.PROFILES);
   if (data) return JSON.parse(data);
-  const defaultProfile: UserProfile = { id: 'default', name: '自己', height: 170, weight: 60 };
+  const defaultProfile: UserProfile = { id: 'default', name: '自己' };
   return [defaultProfile];
 }
 export function saveProfiles(profiles: UserProfile[]): boolean {
@@ -578,7 +578,7 @@ export function setActiveProfileId(id: string): void {
   // 如果该 id 的 profile 不存在，创建一个空壳
   const profiles = loadProfiles();
   if (!profiles.find(p => p.id === id)) {
-    const newProfile: UserProfile = { id, name: '自己', height: 170, weight: 60 };
+    const newProfile: UserProfile = { id, name: '自己' };
     profiles.unshift(newProfile);
     saveProfiles(profiles);
   }

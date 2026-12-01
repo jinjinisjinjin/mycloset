@@ -12,7 +12,7 @@ import { sb, removeAccount, saveAccount } from "@/lib/supabase";
 import { safeSetItem } from "@/lib/storageGuard";
 import { getSessionItem, removeSessionItem, setSessionItem } from "@/lib/sessionStorage";
 import { setActiveProfileId } from "@/lib/store";
-import { syncProfileOnLogin } from "@/lib/profileSync";
+import { syncProfileOnLogin, fetchProfileFromCloud } from "@/lib/profileSync";
 
 const AUTH_CACHE_KEY = "sk_auth_test_user";
 // 自有登录态兜底存储 key：Capacitor 下 Supabase 默认存储在 app 重启后恢复不可靠，
@@ -182,7 +182,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // 同步兜底持久化：有登录态就存一份完整 session，无登录态（登出）就清掉
     if (session) {
-      void setSessionItem(PERSIST_SESSION_KEY, JSON.stringify(session));
+      // 叠加「一键登录」专属有效期（90 天），与 Supabase 访问令牌(~1h)解耦：
+      // 一键登录按钮是否显示、能否免验证码恢复，都以此为准，而非短期 access_token 过期时间。
+      const persisted = {
+        ...session,
+        oneClickExpireAt: Math.floor(Date.now() / 1000) + 90 * 24 * 3600,
+      };
+      void setSessionItem(PERSIST_SESSION_KEY, JSON.stringify(persisted));
     } else {
       void removeSessionItem(PERSIST_SESSION_KEY);
     }
@@ -197,9 +203,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const raw = await getSessionItem(PERSIST_SESSION_KEY);
         if (raw) {
           try {
-            const saved = JSON.parse(raw) as Session & { expires_at?: number };
+            const saved = JSON.parse(raw) as Session & { expires_at?: number; oneClickExpireAt?: number };
             const nowSec = Math.floor(Date.now() / 1000);
-            const exp = saved.expires_at ?? 0;
+            const exp = saved.oneClickExpireAt ?? saved.expires_at ?? 0;
             if (exp === 0 || exp > nowSec) {
               const { error: setErr } = await sb.auth.setSession({
                 access_token: saved.access_token,
@@ -250,8 +256,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const raw = await getSessionItem(PERSIST_SESSION_KEY);
           if (raw) {
             try {
-              const saved = JSON.parse(raw) as { session?: { access_token: string; refresh_token: string; expires_at?: number } };
-              const exp = saved.session?.expires_at ?? 0;
+              const saved = JSON.parse(raw) as { session?: { access_token: string; refresh_token: string; expires_at?: number; oneClickExpireAt?: number } };
+              const exp = saved.session?.oneClickExpireAt ?? saved.session?.expires_at ?? 0;
               const nowSec = Math.floor(Date.now() / 1000);
               if (saved.session && (exp === 0 || exp > nowSec)) {
                 console.warn("[auth] 忽略非主动 SIGNED_OUT，用本地兜底态恢复登录");
@@ -295,9 +301,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const raw = await getSessionItem(PERSIST_SESSION_KEY);
       if (!raw) return { valid: false, phone: null };
-      const saved = JSON.parse(raw) as Session & { expires_at?: number };
+      const saved = JSON.parse(raw) as Session & { expires_at?: number; oneClickExpireAt?: number };
       const nowSec = Math.floor(Date.now() / 1000);
-      const exp = saved.expires_at ?? 0;
+      // 优先用 90 天的一键登录有效期；旧数据无该字段时回退到 access_token 过期时间
+      const exp = saved.oneClickExpireAt ?? saved.expires_at ?? 0;
       const phone = (saved.user?.phone as string | undefined) ?? null;
       if (exp !== 0 && exp <= nowSec) return { valid: false, phone: null };
       return { valid: true, phone };
@@ -311,9 +318,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const raw = await getSessionItem(PERSIST_SESSION_KEY);
       if (!raw) return { ok: false, error: "没有可恢复的登录态，请重新获取验证码" };
-      const saved = JSON.parse(raw) as Session & { expires_at?: number };
+      const saved = JSON.parse(raw) as Session & { expires_at?: number; oneClickExpireAt?: number };
       const nowSec = Math.floor(Date.now() / 1000);
-      const exp = saved.expires_at ?? 0;
+      const exp = saved.oneClickExpireAt ?? saved.expires_at ?? 0;
       if (exp !== 0 && exp <= nowSec) {
         await removeSessionItem(PERSIST_SESSION_KEY);
         return { ok: false, error: "登录态已过期，请重新获取验证码" };
@@ -375,8 +382,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (setErr) return { ok: false, error: getAuthErrorMessage(setErr, "登录态建立失败") };
 
       // 记录本地账号；登录态同步交给 onAuthStateChange → applySession
-      if (rememberAccount) saveAccount(full);
-      else removeAccount(full);
+      if (rememberAccount) {
+        // 同时把云端头像拉回本地，登录页记住账号时可显示头像
+        let avatarUrl = "";
+        try {
+          const { data: { user } } = await sb.auth.getUser();
+          if (user) {
+            const cloud = await fetchProfileFromCloud(user.id);
+            avatarUrl = cloud?.avatarUrl || "";
+          }
+        } catch (e) {
+          console.warn("[auth] 登录后读取头像失败", e);
+        }
+        saveAccount(full, avatarUrl);
+      } else {
+        removeAccount(full);
+      }
       await refresh();
       return { ok: true, isNewUser: data.isNewUser === true, needsPasswordSetup: data.needsPasswordSetup === true };
     } catch (error: unknown) {
@@ -389,7 +410,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const full = phone.startsWith("+") ? phone : `+86${phone}`;
       const { data, error } = await sb.auth.signInWithPassword({ phone: full, password });
-      if (error) return { ok: false, error: getAuthErrorMessage(error, "手机号或密码错误") };
+      if (error) {
+        // 密码错误：Supabase 返回 invalid_credentials，按市面 App 习惯直接提示「密码错误」，
+        // 不再笼统说「登录凭证无效」。
+        if (isAuthError(error) && error.code === "invalid_credentials") {
+          return { ok: false, error: "密码错误，请重新输入" };
+        }
+        return { ok: false, error: getAuthErrorMessage(error, "手机号或密码错误") };
+      }
+      // 密码登录默认记住账号，并同步头像
+      let avatarUrl = "";
+      try {
+        const { data: { user } } = await sb.auth.getUser();
+        if (user) {
+          const cloud = await fetchProfileFromCloud(user.id);
+          avatarUrl = cloud?.avatarUrl || "";
+        }
+      } catch (e) {
+        console.warn("[auth] 密码登录后读取头像失败", e);
+      }
+      saveAccount(full, avatarUrl);
       // onAuthStateChange 会自动 applySession，无需手动 setSession
       void data;
       return { ok: true };

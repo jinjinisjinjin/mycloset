@@ -16,19 +16,19 @@ export default function AccountSettingsPage() {
     setSyncing(true);
     const { success, failed } = await syncLocalToCloud();
     setSyncing(false);
-    toast({ title: `同步完成：${success} 条成功${failed > 0 ? `，${failed} 条失败` : ""}` });
+    toast({ title: `同步完成：${success} 条成功${failed > 0 ? `，${failed} 条失败` : ""}`, duration: 1000 });
   };
 
   const handleRestoreFromCloud = async () => {
     setSyncing(true);
     const count = await restoreCloudToLocal();
     setSyncing(false);
-    toast({ title: `从云端恢复了 ${count} 条数据` });
+    toast({ title: `从云端恢复了 ${count} 条数据`, duration: 1000 });
   };
 
   const handleLogout = () => {
     logout();
-    toast({ title: "已退出登录，本地数据不受影响" });
+    toast({ title: "已退出登录，本地数据不受影响", duration: 1000 });
     navigate("/profile", { replace: true });
   };
 

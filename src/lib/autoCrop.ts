@@ -27,11 +27,24 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
 } | null {
   let top = 0, bottom = height - 1, left = 0, right = width - 1;
   const stride = width * 4;
+  const totalPixels = width * height;
+
+  // 检测透明背景：若图片有显著比例透明像素，说明是已抠图的透明底商品图，
+  // 此时只裁透明像素，不能把浅色衣物（白帽子、米白包等）误判成背景裁掉。
+  let transparentCount = 0;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] === 0) transparentCount++;
+  }
+  const hasTransparentBg = transparentCount / totalPixels > 0.02;
+
+  // 透明底图：只裁完全透明像素，不裁任何白色/浅色（阈值 256 表示永远不匹配白色）。
+  // 非透明底商品图（如白底照片）：阈值提高到 252，避免把浅米/浅蓝衣物裁掉。
+  const whiteThreshold = hasTransparentBg ? 256 : 252;
 
   // Scan top-down
   loopTop: for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      if (!isEmptyPixel(data, y * stride + x * 4)) {
+      if (!isEmptyPixel(data, y * stride + x * 4, whiteThreshold)) {
         top = y;
         break loopTop;
       }
@@ -41,7 +54,7 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
   // Scan bottom-up
   loopBottom: for (let y = height - 1; y >= 0; y--) {
     for (let x = 0; x < width; x++) {
-      if (!isEmptyPixel(data, y * stride + x * 4)) {
+      if (!isEmptyPixel(data, y * stride + x * 4, whiteThreshold)) {
         bottom = y;
         break loopBottom;
       }
@@ -51,7 +64,7 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
   // Scan left-right
   loopLeft: for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) {
-      if (!isEmptyPixel(data, y * stride + x * 4)) {
+      if (!isEmptyPixel(data, y * stride + x * 4, whiteThreshold)) {
         left = x;
         break loopLeft;
       }
@@ -61,7 +74,7 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
   // Scan right-left
   loopRight: for (let x = width - 1; x >= 0; x--) {
     for (let y = 0; y < height; y++) {
-      if (!isEmptyPixel(data, y * stride + x * 4)) {
+      if (!isEmptyPixel(data, y * stride + x * 4, whiteThreshold)) {
         right = x;
         break loopRight;
       }
@@ -73,8 +86,15 @@ function cropImageData(data: Uint8ClampedArray, width: number, height: number): 
 
   // Don't crop if it would remove >90% of the image (fully empty)
   if (contentW <= 0 || contentH <= 0) return null;
-  // Don't crop if we're barely trimming (<5% on any side) – tiny gains, skip
+
   const trimRatio = (contentW * contentH) / (width * height);
+
+  // 保护浅色单品：如果裁剪后只剩不到 25% 面积，或任一维度小于原图 30%，
+  // 说明把衣物主体也当背景裁了，直接放弃裁剪。
+  if (trimRatio < 0.25) return null;
+  if (contentW < width * 0.3 || contentH < height * 0.3) return null;
+
+  // Don't crop if we're barely trimming (<8% off on any side) – tiny gains, skip
   if (trimRatio > 0.92) return null;
 
   // Add small padding to prevent edge clipping (keep it tight to avoid visible background lines)

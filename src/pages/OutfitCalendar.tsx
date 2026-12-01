@@ -61,7 +61,7 @@ export default function OutfitCalendar() {
       const savedLocally = JSON.stringify(localRecord) === JSON.stringify(record);
       if (!savedLocally) throw error;
       console.warn("[OutfitCalendar] cloud save failed; local copy kept", error);
-      toast({ title: "已保存到本机", description: "云端同步失败，联网后可再次保存" });
+      toast({ title: "已保存到本机", description: "云端同步失败，联网后可再次保存", duration: 1000 });
     }
     setQuickAddOpen(false);
     setQuickAddItems([]);
@@ -107,7 +107,7 @@ export default function OutfitCalendar() {
         setOutfits(updated);
         setSelectedRecord(null);
         console.warn("[OutfitCalendar] delete only synced locally", error);
-        toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试" });
+        toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试", duration: 1000 });
         return;
       }
       console.error("[OutfitCalendar] delete failed", error);
@@ -127,7 +127,7 @@ export default function OutfitCalendar() {
         return;
       }
       console.warn("[OutfitCalendar] favorite removed locally only", error);
-      toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试" });
+      toast({ title: "已从本地删除", description: "云端同步失败，联网后请再试", duration: 1000 });
     }
     setFavorites(updated);
   };
@@ -144,6 +144,16 @@ export default function OutfitCalendar() {
     const matched = outfits.filter(o => o.scene === scene);
     if (matched.length > 0) outfitsByScene[scene] = matched;
   });
+
+  // 出行场景：只显示有穿搭的场景，按数量降序、同数量按最近穿搭时间倒序
+  const sortedScenes = scenes
+    .map(scene => ({ scene, items: outfitsByScene[scene] || [] }))
+    .filter(s => s.items.length > 0)
+    .sort((a, b) => {
+      if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+      const maxDate = (arr: OutfitRecord[]) => Math.max(...arr.map(o => new Date(o.date || "0").getTime()));
+      return maxDate(b.items) - maxDate(a.items);
+    });
 
   const handleAddScene = () => {
     if (!newSceneName.trim()) return;
@@ -262,70 +272,73 @@ export default function OutfitCalendar() {
           <MapPin size={16} className="text-primary" />
           出行场景
         </h3>
-        <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 scroll-smooth" style={{ scrollSnapType: "x mandatory" }}>
-          {scenes.map(scene => {
-            const sceneItems = outfitsByScene[scene] || [];
-            const coverOutfit = sceneItems[0];
-            return (
-              <div
-                key={scene}
-                onClick={() => { setExpandedScene(scene); }}
-                className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col hover:shadow-sm transition-shadow cursor-pointer"
-                style={{ scrollSnapAlign: "start" }}
-              >
-                <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
+        {sortedScenes.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-neutral-300 gap-2">
+            <MapPin size={32} strokeWidth={1.5} className="text-neutral-200" />
+            <p className="text-xs text-muted-foreground">还没有场景穿搭</p>
+            <p className="text-[10px] text-muted-foreground/60">在「今日穿搭」选择场景保存</p>
+          </div>
+        ) : (
+          <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 scroll-smooth" style={{ scrollSnapType: "x mandatory" }}>
+            {sortedScenes.map(({ scene }) => {
+              const sceneItems = outfitsByScene[scene] || [];
+              const coverOutfit = sceneItems[0];
+              return (
+                <div
+                  key={scene}
+                  onClick={() => { setExpandedScene(scene); }}
+                  className="shrink-0 w-[140px] rounded-3xl overflow-hidden flex flex-col cursor-pointer bg-white shadow-sm hover:shadow-md transition-all active:scale-[0.98]"
+                  style={{ scrollSnapAlign: "start" }}
+                >
+                  <div className="relative w-full aspect-[3/4] overflow-hidden">
                   {coverOutfit?.thumbnail ? (
-                    <ThumbnailCell src={coverOutfit.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" logLabel="[场景卡片]" />
+                    <ThumbnailCell src={coverOutfit.thumbnail} className="w-full h-full object-cover" logLabel="[场景卡片]" />
                   ) : coverOutfit?.items?.length ? (
-                    <div className={`grid gap-px ${coverOutfit.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} w-full h-full`}>
-                      {coverOutfit.items.map((item, i) => (
-                        <div key={i} className="bg-secondary/20 flex items-center justify-center overflow-hidden">
+                    <div className="w-full h-full flex flex-col gap-1 p-4 bg-gradient-to-b from-white via-neutral-50 to-neutral-100">
+                      {coverOutfit.items.slice(0, 4).map((item, i) => (
+                        <div key={i} className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
                           {item.imageUrl ? (
-                            <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                            <CachedImage src={item.imageUrl} alt="" className="max-h-full max-w-full object-contain" />
                           ) : (
-                            <span className="text-[9px] text-neutral-400">{item.category}</span>
+                            <span className="text-[10px] text-neutral-400">{item.category}</span>
                           )}
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
-                      <MapPin size={24} strokeWidth={1.5} />
-                      <span className="text-[10px]">暂无穿搭</span>
+                  ) : null}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-3 py-2.5 pointer-events-none">
+                      <p className="text-[13px] font-semibold text-white truncate">{scene}</p>
+                      <p className="text-[10px] text-white/80">{sceneItems.length} 套穿搭</p>
                     </div>
-                  )}
+                  </div>
                 </div>
-                <div className="py-2 px-1.5 text-center w-full">
-                  <p className="text-[11px] font-medium text-foreground">{scene}</p>
-                  <p className="text-[10px] text-muted-foreground">{sceneItems.length} 套</p>
+              );
+            })}
+            {/* Add scene inline card */}
+            {showAddScene ? (
+              <div className="shrink-0 w-[140px] rounded-3xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col items-center justify-center p-2" style={{ scrollSnapAlign: "start", height: '186px' }}>
+                <input
+                  autoFocus
+                  placeholder="场景名"
+                  className="w-full rounded-lg bg-background/60 px-2 py-1.5 text-xs outline-none text-center mb-1.5"
+                  value={newSceneName}
+                  onChange={e => setNewSceneName(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handleAddScene()}
+                />
+                <div className="flex gap-1">
+                  <button onClick={handleAddScene} className="rounded-xl bg-primary px-2 py-1 text-[10px] text-primary-foreground">确定</button>
+                  <button onClick={() => setShowAddScene(false)} className="rounded-xl bg-secondary px-2 py-1 text-[10px] text-secondary-foreground">取消</button>
                 </div>
               </div>
-            );
-          })}
-          {/* Add scene inline card */}
-          {showAddScene ? (
-            <div className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col items-center justify-center p-2" style={{ scrollSnapAlign: "start" }}>
-              <input
-                autoFocus
-                placeholder="场景名"
-                className="w-full rounded-lg bg-background/60 px-2 py-1.5 text-xs outline-none text-center mb-1.5"
-                value={newSceneName}
-                onChange={e => setNewSceneName(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && handleAddScene()}
-              />
-              <div className="flex gap-1">
-                <button onClick={handleAddScene} className="rounded-xl bg-primary px-2 py-1 text-[10px] text-primary-foreground">确定</button>
-                <button onClick={() => setShowAddScene(false)} className="rounded-xl bg-secondary px-2 py-1 text-[10px] text-secondary-foreground">取消</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setShowAddScene(true)}
-              className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col items-center justify-center hover:shadow-sm transition-shadow" style={{ height: '146px' }}>
-              <Plus size={24} className="text-muted-foreground" />
-              <p className="text-[11px] text-muted-foreground mt-1">添加</p>
-            </button>
-          )}
-        </div>
+            ) : (
+              <button onClick={() => setShowAddScene(true)}
+                className="shrink-0 w-[140px] rounded-3xl border border-dashed border-neutral-300 bg-white/40 flex flex-col items-center justify-center hover:bg-white/70 transition-colors" style={{ height: '186px' }}>
+                <Plus size={22} className="text-neutral-400" />
+                <p className="text-[11px] text-muted-foreground mt-1.5">添加场景</p>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── Module 2: My Favorites horizontal scroll ── */}
@@ -340,32 +353,48 @@ export default function OutfitCalendar() {
               <div
                 key={fav.favoritedAt}
                 onClick={() => setFullscreenImage(fav.thumbnail || null)}
-                className="shrink-0 w-[110px] rounded-2xl bg-white/60 border border-neutral-100 overflow-hidden flex flex-col hover:shadow-sm transition-shadow relative group cursor-pointer"
+                className="shrink-0 w-[140px] rounded-3xl overflow-hidden flex flex-col cursor-pointer bg-white shadow-sm hover:shadow-md transition-all active:scale-[0.98] relative group"
                 style={{ scrollSnapAlign: "start" }}
               >
-                <div className={`w-full aspect-[3/4] rounded-2xl overflow-hidden flex items-center justify-center p-3 ${THUMB_GRADIENT}`}>
+                <div className="relative w-full aspect-[3/4] overflow-hidden">
                   {fav.thumbnail ? (
-                    <ThumbnailCell src={fav.thumbnail} className="max-w-full max-h-full rounded-xl object-contain" logLabel="[我的喜欢]" />
+                    <ThumbnailCell src={fav.thumbnail} className="w-full h-full object-cover" logLabel="[我的喜欢]" />
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
-                      <Heart size={24} strokeWidth={1.5} />
-                      <span className="text-[10px]">暂无预览</span>
+                    <div className={`w-full h-full grid gap-0.5 ${fav.items && fav.items.length > 0 ? (fav.items.length <= 4 ? 'grid-cols-2' : 'grid-cols-3') : 'grid-cols-1'}`}>
+                      {fav.items && fav.items.length > 0 ? (
+                        fav.items.map((item, i) => (
+                          <div key={i} className="bg-neutral-50 flex items-center justify-center overflow-hidden">
+                            {item.imageUrl ? (
+                              <CachedImage src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="text-[9px] text-neutral-400">{item.category}</span>
+                            )}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-neutral-300 gap-1">
+                          <Heart size={24} strokeWidth={1.5} />
+                          <span className="text-[10px]">暂无预览</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {fav.thumbnail && (
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-3 py-2.5 pointer-events-none">
+                      <p className="text-[13px] font-semibold text-white truncate">
+                        {fav.scene || "穿搭"}
+                        {fav.season ? ` · ${fav.season.replace(/[^\u4e00-\u9fa5]/g, "")}` : ""}
+                      </p>
+                      <p className="text-[10px] text-white/80">{fav.date}</p>
                     </div>
                   )}
                 </div>
-                <div className="py-1.5 px-2 text-center w-full">
-                  <p className="text-[11px] font-medium text-foreground truncate">
-                    {fav.scene || "穿搭"}
-                    {fav.season ? ` · ${fav.season.replace(/[^\u4e00-\u9fa5]/g, "")}` : ""}
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">{fav.date}</p>
-                </div>
                 <button
                   onClick={e => { e.stopPropagation(); handleDeleteFavorite(fav.favoritedAt); }}
-                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-neutral-200/70 hover:bg-red-400 hover:text-white text-neutral-500 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
+                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/30 hover:bg-red-400 hover:text-white text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto backdrop-blur-sm"
                   title="移除收藏"
                 >
-                  <X size={12} />
+                  <X size={13} />
                 </button>
               </div>
             ))}

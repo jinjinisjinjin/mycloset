@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, Camera, Loader2 } from "lucide-react";
+import { ChevronLeft, Camera, Loader2, Plus, X, ChevronDown } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { loadProfile, type UserProfile } from "@/lib/store";
 import { saveProfileSynced, loadProfileSynced } from "@/lib/profileSync";
@@ -19,6 +19,8 @@ const MAX_BIO = 30;
 const BODY_TYPES = ["梨形", "苹果形", "H型", "沙漏型", "倒三角"] as const;
 type BodyType = (typeof BODY_TYPES)[number];
 
+const PRESET_STYLE_TAGS = ["简约", "日系", "通勤", "街头", "复古", "甜美", "运动", "法式", "极简"];
+
 function toBodyType(value: string | undefined): BodyType | undefined {
   return BODY_TYPES.find((bodyType) => bodyType === value);
 }
@@ -37,13 +39,21 @@ export default function EditProfilePage() {
 
   // 身材信息
   const [gender, setGender] = useState<"male" | "female">(profile.gender || "female");
-  const [height, setHeight] = useState(profile.height || 165);
-  const [weight, setWeight] = useState(profile.weight || 55);
+  const [height, setHeight] = useState(profile.height);
+  const [weight, setWeight] = useState(profile.weight);
   const [bodyType, setBodyType] = useState<BodyType | undefined>(toBodyType(profile.bodyType));
   const [shoulder, setShoulder] = useState<number | undefined>(profile.shoulder);
   const [bust, setBust] = useState<number | undefined>(profile.bust);
   const [waist, setWaist] = useState<number | undefined>(profile.waist);
   const [hip, setHip] = useState<number | undefined>(profile.hip);
+
+  // 偏好风格
+  const [styleTags, setStyleTags] = useState<string[]>(profile.styleTags || []);
+  const [customStyleTags, setCustomStyleTags] = useState<string[]>(profile.customStyleTags || []);
+  const [customStyleInput, setCustomStyleInput] = useState("");
+  const [styleExpanded, setStyleExpanded] = useState(false);
+  const [styleAdding, setStyleAdding] = useState(false);
+  const [bodyTypeExpanded, setBodyTypeExpanded] = useState(false);
 
   // 云端同步：首次加载时从 Supabase 拉最新 profile
   useEffect(() => {
@@ -56,23 +66,27 @@ export default function EditProfilePage() {
         setBio(cloud.bio || "");
         setAvatar(cloud.avatarUrl || "");
         setGender(cloud.gender || "female");
-        setHeight(cloud.height ?? 165);
-        setWeight(cloud.weight ?? 55);
+        setHeight(cloud.height);
+        setWeight(cloud.weight);
         setBodyType(cloudBodyType);
         setShoulder(cloud.shoulder);
         setBust(cloud.bust);
         setWaist(cloud.waist);
         setHip(cloud.hip);
+        setStyleTags(cloud.styleTags || []);
+        setCustomStyleTags(cloud.customStyleTags || []);
         originalName.current = cloud.name || "小衣橱";
         originalBio.current = cloud.bio || "";
         originalGender.current = cloud.gender || "female";
-        originalHeight.current = cloud.height ?? 165;
-        originalWeight.current = cloud.weight ?? 55;
+        originalHeight.current = cloud.height;
+        originalWeight.current = cloud.weight;
         originalBodyType.current = cloudBodyType;
         originalShoulder.current = cloud.shoulder;
         originalBust.current = cloud.bust;
         originalWaist.current = cloud.waist;
         originalHip.current = cloud.hip;
+        originalStyleTags.current = cloud.styleTags || [];
+        originalCustomStyleTags.current = cloud.customStyleTags || [];
       }
     }).catch((error: unknown) => {
       console.warn("[EditProfile] 读取个人资料失败，继续使用本地资料:", errorMessage(error));
@@ -84,13 +98,15 @@ export default function EditProfilePage() {
   const originalName = useRef(profile.name || "小衣橱");
   const originalBio = useRef(profile.bio || "");
   const originalGender = useRef(profile.gender || "female");
-  const originalHeight = useRef(profile.height || 165);
-  const originalWeight = useRef(profile.weight || 55);
+  const originalHeight = useRef(profile.height);
+  const originalWeight = useRef(profile.weight);
   const originalBodyType = useRef<BodyType | undefined>(toBodyType(profile.bodyType));
   const originalShoulder = useRef(profile.shoulder);
   const originalBust = useRef(profile.bust);
   const originalWaist = useRef(profile.waist);
   const originalHip = useRef(profile.hip);
+  const originalStyleTags = useRef<string[]>(profile.styleTags || []);
+  const originalCustomStyleTags = useRef<string[]>(profile.customStyleTags || []);
 
   const dirty = name !== originalName.current
     || bio !== originalBio.current
@@ -101,7 +117,9 @@ export default function EditProfilePage() {
     || shoulder !== originalShoulder.current
     || bust !== originalBust.current
     || waist !== originalWaist.current
-    || hip !== originalHip.current;
+    || hip !== originalHip.current
+    || JSON.stringify(styleTags) !== JSON.stringify(originalStyleTags.current)
+    || JSON.stringify(customStyleTags) !== JSON.stringify(originalCustomStyleTags.current);
 
   const [showExitDialog, setShowExitDialog] = useState(false);
   const pendingNav = useRef<(() => void) | null>(null);
@@ -153,6 +171,8 @@ export default function EditProfilePage() {
       bust: bust || undefined,
       waist: waist || undefined,
       hip: hip || undefined,
+      styleTags,
+      customStyleTags,
     };
 
     console.log("[编辑资料] 调用 saveProfileSynced, avatarUrl:", updated.avatarUrl?.substring(0, 80));
@@ -170,8 +190,10 @@ export default function EditProfilePage() {
       originalBust.current = saved.bust;
       originalWaist.current = saved.waist;
       originalHip.current = saved.hip;
+      originalStyleTags.current = saved.styleTags || [];
+      originalCustomStyleTags.current = saved.customStyleTags || [];
       console.log("[编辑资料] 保存完成");
-      toast({ title: "资料已保存" });
+      toast({ title: "资料已保存", duration: 1000 });
     } catch (error: unknown) {
       console.error("[编辑资料] 保存失败，完整错误:", error);
       toast({ title: "保存失败", description: errorMessage(error) || "请重试", variant: "destructive" });
@@ -190,6 +212,29 @@ export default function EditProfilePage() {
 
   const nameOver = name.length > MAX_NAME;
   const bioOver = bio.length > MAX_BIO;
+
+  const addCustomStyle = () => {
+    const v = customStyleInput.trim();
+    if (!v) return;
+    if (PRESET_STYLE_TAGS.includes(v)) {
+      if (!styleTags.includes(v)) setStyleTags((prev) => [...prev, v]);
+      setCustomStyleInput("");
+      return;
+    }
+    if (customStyleTags.includes(v)) {
+      toast({ title: "该标签已存在", duration: 1000 });
+      return;
+    }
+    setCustomStyleTags((prev) => [...prev, v]);
+    setStyleTags((prev) => [...prev, v]);
+    setCustomStyleInput("");
+    toast({ title: `已添加「${v}」`, duration: 1000 });
+  };
+
+  const removeCustomStyle = (tag: string) => {
+    setCustomStyleTags((prev) => prev.filter((t) => t !== tag));
+    setStyleTags((prev) => prev.filter((t) => t !== tag));
+  };
 
   return (
     <div className="app-page app-bottom-space px-4 pt-4 bg-[#F7F7F7] flex flex-col page-noscale">
@@ -306,8 +351,8 @@ export default function EditProfilePage() {
               <input
                 type="number"
                 value={height || ""}
-                onChange={(e) => setHeight(Number(e.target.value) || 0)}
-                placeholder="165"
+                onChange={(e) => setHeight(e.target.value ? Number(e.target.value) : undefined)}
+                placeholder=""
                 className="w-full text-sm text-foreground outline-none bg-transparent flex-1"
               />
               <span className="text-xs text-muted-foreground">cm</span>
@@ -319,8 +364,8 @@ export default function EditProfilePage() {
               <input
                 type="number"
                 value={weight || ""}
-                onChange={(e) => setWeight(Number(e.target.value) || 0)}
-                placeholder="55"
+                onChange={(e) => setWeight(e.target.value ? Number(e.target.value) : undefined)}
+                placeholder=""
                 className="w-full text-sm text-foreground outline-none bg-transparent flex-1"
               />
               <span className="text-xs text-muted-foreground">kg</span>
@@ -328,38 +373,18 @@ export default function EditProfilePage() {
           </div>
         </div>
 
-        {/* Body type */}
-        <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3">
-          <label className="text-xs text-muted-foreground mb-1 block">体型</label>
-          <div className="flex flex-wrap gap-2">
-            {BODY_TYPES.map((t) => (
-              <button
-                key={t}
-                onClick={() => setBodyType(t)}
-                className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
-                  bodyType === t
-                    ? "bg-primary text-white"
-                    : "bg-neutral-100 text-muted-foreground hover:bg-neutral-200"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {/* Measurements */}
         <div className="space-y-3">
           {[
-            { key: "shoulder" as const, label: "肩宽", placeholder: "38", val: shoulder, set: setShoulder },
-            { key: "bust" as const, label: "胸围", placeholder: "86", val: bust, set: setBust },
-            { key: "waist" as const, label: "腰围", placeholder: "68", val: waist, set: setWaist },
-            { key: "hip" as const, label: "臀围", placeholder: "92", val: hip, set: setHip },
+            { key: "shoulder" as const, label: "肩宽", placeholder: "", val: shoulder, set: setShoulder },
+            { key: "bust" as const, label: "胸围", placeholder: "", val: bust, set: setBust },
+            { key: "waist" as const, label: "腰围", placeholder: "", val: waist, set: setWaist },
+            { key: "hip" as const, label: "臀围", placeholder: "", val: hip, set: setHip },
           ].map(({ key, label, placeholder, val, set }) => (
             <div key={key} className="bg-white rounded-xl px-4 py-3 shadow-sm">
               <div className="flex items-center">
                 <div className="flex-1">
-                  <label className="text-xs text-muted-foreground mb-1 block">{label} <span className="text-[10px] text-muted-foreground font-normal">(选填)</span></label>
+                  <label className="text-xs text-muted-foreground mb-1 block">{label}</label>
                   <input
                     type="number"
                     value={val || ""}
@@ -373,6 +398,162 @@ export default function EditProfilePage() {
             </div>
           ))}
         </div>
+
+        {/* Body type（可折叠，选填） */}
+        <div className="mt-3">
+          <div className="bg-white rounded-xl px-4 py-3 shadow-sm">
+            <button
+              onClick={() => setBodyTypeExpanded((v) => !v)}
+              className="flex w-full items-center justify-between text-left"
+            >
+              <span className="text-xs text-muted-foreground">
+                体型
+              </span>
+              <ChevronDown
+                size={16}
+                className={`text-muted-foreground transition-transform ${bodyTypeExpanded ? "rotate-180" : ""}`}
+              />
+            </button>
+            {!bodyTypeExpanded && (
+              <div className="mt-2">
+                {bodyType ? (
+                  <span className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
+                    {bodyType}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">未选择</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {bodyTypeExpanded && (
+            <div className="mt-2">
+              <div className="bg-white rounded-xl px-4 py-3 shadow-sm">
+                <div className="flex flex-wrap gap-2">
+                  {BODY_TYPES.map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setBodyType(t)}
+                      className={`px-3 py-1.5 rounded-full text-xs transition-colors ${
+                        bodyType === t
+                          ? "bg-primary text-white"
+                          : "bg-neutral-100 text-muted-foreground hover:bg-neutral-200"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── 偏好风格（可折叠，选填） ── */}
+      <div className="mt-4">
+        <div className="bg-white rounded-xl px-4 py-3 shadow-sm">
+          <button
+            onClick={() => setStyleExpanded((v) => !v)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <span className="text-xs text-muted-foreground">
+              偏好风格 <span className="text-[10px] text-muted-foreground font-normal">(选填)</span>
+            </span>
+            <ChevronDown
+              size={16}
+              className={`text-muted-foreground transition-transform ${styleExpanded ? "rotate-180" : ""}`}
+            />
+          </button>
+          {!styleExpanded && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {styleTags.length === 0 ? (
+                <span className="text-xs text-muted-foreground">暂未选择任何风格</span>
+              ) : (
+                styleTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary"
+                  >
+                    {tag}
+                  </span>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {styleExpanded && (
+          <div className="mt-2">
+            <div className="bg-white rounded-xl px-4 py-3 shadow-sm">
+              <div className="flex flex-wrap gap-2">
+                {PRESET_STYLE_TAGS.map((tag) => (
+                  <button
+                    key={tag}
+                    onClick={() =>
+                      setStyleTags((prev) =>
+                        prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                      )
+                    }
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                      styleTags.includes(tag)
+                        ? "bg-primary text-white"
+                        : "bg-neutral-100 text-muted-foreground hover:bg-neutral-200"
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+
+                {/* 已添加的自定义风格 */}
+                {customStyleTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
+                  >
+                    {tag}
+                    <button onClick={() => removeCustomStyle(tag)} className="ml-0.5">
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+
+                {/* 加号 / 内联输入框 */}
+                {styleAdding ? (
+                  <input
+                    autoFocus
+                    value={customStyleInput}
+                    onChange={(e) => setCustomStyleInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        addCustomStyle();
+                        setStyleAdding(false);
+                      } else if (e.key === "Escape") {
+                        setStyleAdding(false);
+                        setCustomStyleInput("");
+                      }
+                    }}
+                    onBlur={() => {
+                      setStyleAdding(false);
+                      setCustomStyleInput("");
+                    }}
+                    placeholder="添加风格"
+                    className="h-9 w-24 rounded-full bg-neutral-100 px-3 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+                  />
+                ) : (
+                  <button
+                    onClick={() => setStyleAdding(true)}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-neutral-100 text-muted-foreground transition-colors hover:bg-neutral-200"
+                    aria-label="添加自定义风格"
+                  >
+                    <Plus size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Exit confirmation dialog */}
@@ -398,6 +579,8 @@ export default function EditProfilePage() {
                 setBust(originalBust.current);
                 setWaist(originalWaist.current);
                 setHip(originalHip.current);
+                setStyleTags(originalStyleTags.current);
+                setCustomStyleTags(originalCustomStyleTags.current);
                 pendingNav.current?.();
               }}
               className="flex-1 py-2.5 rounded-xl border border-[#E0E0E0] text-sm text-muted-foreground hover:bg-neutral-50 transition-colors"

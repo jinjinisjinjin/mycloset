@@ -1,8 +1,13 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { X, Share2, Download, RefreshCw } from "lucide-react";
 import { toPng } from "html-to-image";
+import { Capacitor } from "@capacitor/core";
+import { Share } from "@capacitor/share";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Media } from "@capacitor-community/media";
 import { loadProfile } from "@/lib/store";
 import { convertAllImagesToBase64 } from "@/lib/thumbnail";
+import { toast } from "@/hooks/use-toast";
 
 interface FlatLaySharePosterProps {
   open: boolean;
@@ -134,8 +139,19 @@ export default function FlatLaySharePoster({
     }
   }, [open, retryCount, thumbnail, posterSignature, imageUrl, generateImage]);
 
-  const dataUrlToBlob = (url: string): Promise<Blob> =>
-    fetch(url).then((r) => r.blob());
+  /** 将 dataUrl 写入原生缓存目录，返回可被 Share/Media 使用的文件 URI */
+  const saveImageToCache = async (dataUrl: string): Promise<string> => {
+    const base64 = dataUrl.split(",")[1];
+    // 用英文文件名，避免部分 Android 机型对中文/特殊字符文件名敏感导致保存失败
+    const fileName = `outfit_${Date.now()}.png`;
+    const result = await Filesystem.writeFile({
+      path: fileName,
+      data: base64,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    return result.uri;
+  };
 
   const handleShare = async () => {
     if (!imageUrl) {
@@ -143,22 +159,18 @@ export default function FlatLaySharePoster({
       return;
     }
     try {
-      const blob = await dataUrlToBlob(imageUrl);
-      const file = new File([blob], "今日穿搭.png", { type: "image/png" });
-      const shareData: ShareData = {
-        files: [file],
+      const uri = await saveImageToCache(imageUrl);
+      // @capacitor/share 的 files 必须是 file:// 路径的字符串数组，不能传对象
+      await Share.share({
+        files: [uri],
         text: "what2wear｜穿什么呀 · 每一件衣服都值得记录",
-      };
-      if (navigator.canShare && navigator.canShare(shareData)) {
-        await navigator.share(shareData);
-      } else {
-        handleSave();
-      }
+        dialogTitle: "分享今日穿搭",
+      });
     } catch (error: unknown) {
       const aborted = error instanceof DOMException && error.name === "AbortError";
       if (!aborted) {
         console.error("Share failed:", error);
-        handleSave();
+        toast({ title: "分享失败，请重试", variant: "destructive" });
       }
     }
   };
@@ -169,18 +181,25 @@ export default function FlatLaySharePoster({
       return;
     }
     try {
-      const blob = await dataUrlToBlob(imageUrl);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `今日穿搭_${dateStr.replace(/\//g, "-")}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      if (Capacitor.isNativePlatform()) {
+        const uri = await saveImageToCache(imageUrl);
+        await Media.savePhoto({ path: uri });
+        toast({ title: "已保存到相册", duration: 1000 });
+      } else {
+        // Web 环境兜底：浏览器下载
+        const blob = await (await fetch(imageUrl)).blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `今日穿搭_${dateStr.replace(/\//g, "-")}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
     } catch (e) {
       console.error("Save failed:", e);
-      alert("保存失败，请重试");
+      toast({ title: "保存失败，请重试", variant: "destructive" });
     }
   };
 
@@ -241,17 +260,24 @@ export default function FlatLaySharePoster({
 
           {/* ═══ Outfit image ═══ */}
           {thumbnail ? (
-            <div className="mb-4 rounded-2xl bg-white p-3 flex items-center justify-center relative overflow-hidden">
-              {/* 柔和径向背景：让抠图衣物与海报背景自然过渡，不割裂 */}
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_60%,rgba(230,238,255,0.55),rgba(247,249,252,0.2)_55%,transparent_80%)]" />
-              {/* 边缘渐变晕影：四周向中心透明，衣物边缘柔和融入海报 */}
-              <div className="absolute inset-0 shadow-[inset_0_0_50px_18px_rgba(255,255,255,0.92)]" />
+            <div
+              className="mb-4 rounded-2xl overflow-hidden relative"
+              style={{ background: "linear-gradient(160deg, #FFFFFF 0%, #F2F6FB 100%)" }}
+            >
+              {/* 底部柔影：模拟柔光展示台，让衣物像轻轻摆在台上 */}
+              <div className="pointer-events-none absolute inset-x-8 bottom-4 h-12 rounded-full bg-neutral-900/10 blur-2xl z-0" />
               <img
                 src={thumbnail}
                 alt="穿搭"
                 crossOrigin="anonymous"
-                className="relative z-10 w-full h-auto rounded-xl drop-shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
-                style={{ maxHeight: "50vh", objectFit: "contain" }}
+                className="relative z-10 w-full h-auto block"
+                style={{
+                  maxHeight: "50vh",
+                  objectFit: "contain",
+                  WebkitMaskImage: "linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%)",
+                  maskImage: "linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%)",
+                  filter: "drop-shadow(0 14px 26px rgba(30,41,59,0.14))",
+                }}
               />
             </div>
           ) : (

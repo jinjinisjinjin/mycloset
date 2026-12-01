@@ -377,7 +377,7 @@ export default function TodayOutfit() {
   };
 
   const handleToggleFavorite = async () => {
-    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品" }); return; }
+    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品", duration: 1000 }); return; }
     const becoming = !isFavorited;
     setIsFavorited(becoming);
     if (becoming) {
@@ -404,7 +404,7 @@ export default function TodayOutfit() {
         console.warn("[TodayOutfit] 收藏云端保存失败，改存本地", error);
         saveLocalFavorites(favs);
       });
-      toast({ title: "已收藏" });
+      toast({ title: "已收藏", duration: 1000 });
     } else {
       // Unfavoriting
       const favs = loadFavorites();
@@ -414,7 +414,7 @@ export default function TodayOutfit() {
         console.warn("[TodayOutfit] 取消收藏云端保存失败，改存本地", error);
         saveLocalFavorites(filtered);
       });
-      toast({ title: "已取消收藏" });
+      toast({ title: "已取消收藏", duration: 1000 });
     }
   };
 
@@ -434,7 +434,7 @@ export default function TodayOutfit() {
       if (confirmedRecommendScene) setScene(confirmedRecommendScene);
       if (confirmedRecommendPreference) setOutfitStyle(confirmedRecommendPreference);
       setActivePanel("none");
-      toast({ title: `已应用 ${candidateItems.length} 件搭配` });
+      toast({ title: `已应用 ${candidateItems.length} 件搭配`, duration: 1000 });
     }
   };
 
@@ -474,7 +474,7 @@ export default function TodayOutfit() {
   };
 
   const handleSaveOutfit = async () => {
-    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品" }); return; }
+    if (recommendedItems.length === 0) { toast({ title: "请先添加穿搭单品", duration: 1000 }); return; }
     const ds = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     const items = [...recommendedItems];
 
@@ -494,7 +494,7 @@ export default function TodayOutfit() {
       console.warn("[TodayOutfit] 穿搭记录云端保存失败，改存本地", error);
       saveLocalOutfits(o);
     });
-    toast({ title: "保存成功", duration: 800 });
+    toast({ title: "保存成功", duration: 1000 });
   };
 
   const handleHistoryReuse = useCallback((rec: { items: ClothingItem[]; date: string }) => {
@@ -503,7 +503,7 @@ export default function TodayOutfit() {
     setRedoStack([]);
     setRecommendedItems(rec.items);
     setActivePanel("none");
-    toast({ title: `已换上 ${rec.date} 的穿搭` });
+    toast({ title: `已换上 ${rec.date} 的穿搭`, duration: 1000 });
   }, [recommendedItems]);
 
   const today = new Date();

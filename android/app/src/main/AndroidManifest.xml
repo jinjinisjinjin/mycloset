@@ -38,4 +38,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 13+ 写入相册所需（保存分享海报到图库） -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 </manifest>
