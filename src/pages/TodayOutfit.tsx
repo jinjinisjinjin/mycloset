@@ -11,6 +11,7 @@ import { saveOutfits as saveLocalOutfits, loadOutfits, saveFavorites as saveLoca
 import DropdownMenu from "@/components/DropdownMenu";
 import { recommendOutfitLLM } from "@/lib/recommendOutfit";
 import { validateOutfitStructure } from "@/lib/outfitValidation";
+import { favoriteRecordKey, matchesFavorite } from "@/lib/favoriteIdentity";
 
 // ── Draft persistence (survives page navigation) ──
 const getDraftKey = () => {
@@ -108,11 +109,8 @@ export default function TodayOutfit() {
   const [redoStack, setRedoStack] = useState<ClothingItem[][]>([]);
   const [savingOutfit, setSavingOutfit] = useState(false);
   const [savingFavorite, setSavingFavorite] = useState(false);
-  const [isFavorited, setIsFavorited] = useState(() => {
-    const favs = loadFavorites();
-    const ds = localDateStr(new Date());
-    return favs.some(f => f.date === ds);
-  });
+  const [favoriteRecords, setFavoriteRecords] = useState<FavoriteRecord[]>(loadFavorites);
+  const isFavorited = favoriteRecords.some(favorite => matchesFavorite(favorite, recommendedItems, scene, season));
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const allScenes = useMemo(() => [...DEFAULT_OUTFIT_SCENES, ...customScenes], [customScenes]);
@@ -133,6 +131,15 @@ export default function TodayOutfit() {
   useEffect(() => {
     let active = true;
     void getWardrobe().then((items) => { if (active) setWardrobe(items); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getFavorites().then(records => { if (active) setFavoriteRecords(records); }).catch(() => {
+      if (active) setFavoriteRecords(loadFavorites());
+      console.warn("[TodayOutfit] 收藏读取未完成，保留本机副本");
+    });
     return () => { active = false; };
   }, []);
 
@@ -397,9 +404,13 @@ export default function TodayOutfit() {
     }
     setSavingFavorite(true);
     const date = localDateStr(new Date());
-    const becoming = !isFavorited;
+    const current = loadFavorites();
+    const existing = current.find(favorite => matchesFavorite(favorite, recommendedItems, scene, season));
+    const becoming = !existing;
     try {
-      const remaining = loadFavorites().filter((favorite) => favorite.date !== date);
+      const remaining = existing
+        ? current.filter(favorite => favoriteRecordKey(favorite) !== favoriteRecordKey(existing))
+        : [...current];
       if (becoming) {
         const thumbnail = await generateOutfitThumbnail();
         remaining.unshift({
@@ -409,11 +420,10 @@ export default function TodayOutfit() {
         });
       }
       await saveFavoritesCloud(remaining);
-      setIsFavorited(becoming);
+      setFavoriteRecords(remaining);
       toast({ title: hasPendingRecords("favorites") ? "收藏已更新到本机，待同步" : becoming ? "已收藏" : "已取消收藏", duration: 1500 });
     } catch (error: unknown) {
-      const saved = loadFavorites().some((favorite) => favorite.date === date);
-      setIsFavorited(saved);
+      setFavoriteRecords(loadFavorites());
       toast({ title: "本机收藏已更新，云端待重试", description: error instanceof Error ? error.message : "请检查网络" });
     } finally {
       setSavingFavorite(false);

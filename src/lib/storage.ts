@@ -1,6 +1,7 @@
 import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
 import { safeSetItem } from "./storageGuard";
 import { sb, TABLES } from "@/lib/supabase";
+import { favoriteRecordKey } from "./favoriteIdentity";
 import {
   loadWardrobe, saveWardrobe as saveLocalWardrobe, type ClothingItem,
   loadOutfits, saveOutfits as saveLocalOutfits, type OutfitRecord,
@@ -39,10 +40,13 @@ function errorMessage(error: unknown): string {
 }
 
 function assertNoSupabaseError(
-  error: { message: string } | null,
+  error: { message: string; code?: string } | null,
   context: string,
 ): void {
-  if (error) throw new Error(`${context}: ${error.message}`);
+  if (error) {
+    console.warn("[storage] 云端请求未成功", { code: error.code || "UNKNOWN" });
+    throw new Error(context);
+  }
 }
 
 /** 将 base64 图片等比缩放至 maxWidth，返回 base64。 */
@@ -129,7 +133,7 @@ export async function uploadAvatar(base64DataUrl: string, userId: string): Promi
   if (userId !== syncScope()) return "";
   const startMs = Date.now();
   const sizeKb = base64DataUrl ? (base64DataUrl.length / 1024).toFixed(1) : "0";
-  console.log(`[头像上传] 开始上传，userId: ${userId}，大小: ${sizeKb} KB`);
+  console.log(`[头像上传] 开始上传，大小: ${sizeKb} KB`);
 
   if (base64DataUrl.startsWith("https://") && base64DataUrl.includes("supabase")) {
     return base64DataUrl;
@@ -306,9 +310,11 @@ async function saveRecords(
   const scope = syncScope();
   const key = recordSyncKey(kind, scope);
   const oldPending = JSON.parse(localStorage.getItem(key) || '{"deleted":[]}') as { deleted: string[] };
-  const retained = new Set(records.map((record) => record.date));
-  const deleted = [...new Set([...oldPending.deleted, ...previous.map((record) => record.date)])]
-    .filter((date) => !retained.has(date));
+  const identity = (record: OutfitRecord | FavoriteRecord) => kind === "favorites"
+    ? favoriteRecordKey(record as FavoriteRecord) : record.date;
+  const retained = new Set(records.map(identity));
+  const deleted = [...new Set([...oldPending.deleted, ...previous.map(identity)])]
+    .filter((key) => !retained.has(key));
   const version = crypto.randomUUID();
   const pending = JSON.stringify({ version, deleted });
   safeSetItem(`sk_records_revision_${kind}_${scope}`, version);
@@ -413,7 +419,7 @@ export async function getFavorites(): Promise<FavoriteRecord[]> {
     const { data, error } = await sb.from(TABLES.FAVORITES)
       .select("*")
       .eq("user_id", userId)
-      .order("date", { ascending: false });
+      .order("favoritedAt", { ascending: false });
     assertNoSupabaseError(error, "读取云端收藏记录失败");
     if (scope !== syncScope() || revision !== localStorage.getItem(`sk_records_revision_favorites_${scope}`)) return loadFavorites();
     const records = (data || []).map(({ user_id, ...record }) => record) as FavoriteRecord[];
