@@ -460,9 +460,9 @@ export default function LoginPage({ agreementAccepted = false, onBack }: LoginPa
 
             {codeMode === "sms" && (
               <p id="sms-sender-note" className="mb-3 rounded-xl bg-neutral-50 px-3 py-2.5 text-[11px] leading-5 text-neutral-500">
-                {codeSent ? "请查收签名为" : "验证码短信签名为"}
+                验证码短信签名为
                 <span className="font-medium text-neutral-700">【{SMS_SIGNATURE}】</span>
-                {codeSent ? "的短信，用于“穿什么呀”账号验证。" : "，用于“穿什么呀”账号验证。"}
+                （小编母上大人的店铺，个人开发者实在没招了），用于“穿什么呀”账号验证。
               </p>
             )}
 
