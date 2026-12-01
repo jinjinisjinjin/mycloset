@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, ToggleLeft, ToggleRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { maskPhone } from "@/lib/supabase";
@@ -8,9 +8,12 @@ import { toast } from "@/hooks/use-toast";
 
 export default function AccountSettingsPage() {
   const navigate = useNavigate();
-  const { user, phone, logout } = useAuth();
+  const { user, phone, logout, deleteAccount } = useAuth();
   const [cloudSync, setCloudSync] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const handleSyncToCloud = async () => {
     setSyncing(true);
@@ -30,6 +33,20 @@ export default function AccountSettingsPage() {
     logout();
     toast({ title: "已退出登录，本地数据不受影响", duration: 1000 });
     navigate("/profile", { replace: true });
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!deleteConfirmed || deleting) return;
+    setDeleting(true);
+    const result = await deleteAccount();
+    setDeleting(false);
+    if (!result.ok) {
+      toast({ title: result.error || "注销失败，请稍后重试", duration: 2000 });
+      return;
+    }
+    setShowDeleteDialog(false);
+    toast({ title: "账号已注销，所有数据已删除", duration: 1500 });
+    navigate("/", { replace: true });
   };
 
   return (
@@ -103,6 +120,55 @@ export default function AccountSettingsPage() {
       <p className="text-[10px] text-muted-foreground text-center mt-3">
         退出后新数据仅存本地，云端数据不受影响
       </p>
+
+      {/* 注销账号 */}
+      <button
+        onClick={() => { setDeleteConfirmed(false); setShowDeleteDialog(true); }}
+        className="w-full mt-8 py-3 rounded-xl text-sm text-red-400 hover:bg-red-50 transition-colors"
+      >
+        注销账号
+      </button>
+
+      {/* ═══════ 注销账号确认弹窗 ═══════ */}
+      {showDeleteDialog && (
+        <div className="fixed inset-0 z-[200] bg-black/30 flex items-center justify-center px-6" onClick={() => setShowDeleteDialog(false)}>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-fade-in" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <AlertTriangle size={18} className="text-red-500" />
+              <h3 className="text-base font-semibold text-red-500">注销账号</h3>
+            </div>
+            <p className="text-sm text-foreground mb-2">此操作不可恢复，请谨慎考虑。</p>
+            <p className="text-xs text-muted-foreground leading-relaxed mb-4">
+              注销后，你的账号、衣橱单品、穿搭记录、收藏、个人资料，以及本机保存的图片缓存将被<strong className="text-red-500">永久删除</strong>，无法找回。
+            </p>
+            <label className="flex items-start gap-2 mb-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteConfirmed}
+                onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                className="mt-0.5 accent-red-500"
+              />
+              <span className="text-xs text-foreground">我已知晓注销后所有数据将被永久删除，且无法恢复</span>
+            </label>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowDeleteDialog(false)}
+                disabled={deleting}
+                className="flex-1 h-10 rounded-xl bg-neutral-100 text-sm font-medium text-muted-foreground hover:bg-neutral-200 transition-colors disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleDeleteAccount}
+                disabled={!deleteConfirmed || deleting}
+                className="flex-1 h-10 rounded-xl bg-red-500 text-sm font-medium text-white hover:bg-red-600 transition-colors disabled:opacity-40"
+              >
+                {deleting ? "注销中..." : "确认注销"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

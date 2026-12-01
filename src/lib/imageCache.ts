@@ -148,6 +148,22 @@ export async function removeCachedImage(key: string): Promise<void> {
   }
 }
 
+/** 清空全部图片缓存（注销账号时使用） */
+export async function clearAllImageCache(): Promise<void> {
+  const db = await openDB();
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).clear();
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB clear transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB clear transaction aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /** 按 key 前缀批量删除（如删除某衣物的所有变体） */
 export async function removeCachedImagesByPrefix(prefix: string): Promise<void> {
   const db = await openDB();

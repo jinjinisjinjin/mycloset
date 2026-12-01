@@ -13,6 +13,7 @@ import { safeSetItem } from "@/lib/storageGuard";
 import { getSessionItem, removeSessionItem, setSessionItem } from "@/lib/sessionStorage";
 import { setActiveProfileId } from "@/lib/store";
 import { syncProfileOnLogin, fetchProfileFromCloud } from "@/lib/profileSync";
+import { clearAllLocalAccountData } from "@/lib/accountDeletion";
 
 const AUTH_CACHE_KEY = "sk_auth_test_user";
 // 自有登录态兜底存储 key：Capacitor 下 Supabase 默认存储在 app 重启后恢复不可靠，
@@ -142,6 +143,8 @@ interface AuthContextValue extends AuthState {
   verifyEmailCode: (email: string, code: string) => Promise<AuthResult>;
   loginWithWechat: () => Promise<AuthResult>;
   logout: () => Promise<void>;
+  // 注销账号：删除云端账号与全部数据，并清空本机数据
+  deleteAccount: () => Promise<AuthResult>;
   refresh: () => Promise<void>;
   // 读取本机持久化的登录态摘要（用于登录页「一键登录」入口）：返回是否有效 + 手机号
   getRememberedSession: () => Promise<{ valid: boolean; phone: string | null }>;
@@ -528,8 +531,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  // 注销账号：先删除云端账号与数据（需有效登录态），成功后清空本机全部数据。
+  const deleteAccount = async (): Promise<AuthResult> => {
+    try {
+      const { data, error } = await sb.functions.invoke<{ ok: boolean; error?: string }>("delete-account", {
+        body: {},
+      });
+      if (error) return { ok: false, error: await getFunctionErrorMessage(error, "账号注销失败") };
+      if (!data?.ok) return { ok: false, error: data?.error || "账号注销失败" };
+    } catch (error: unknown) {
+      return { ok: false, error: await getFunctionErrorMessage(error, "账号注销失败") };
+    }
+
+    // 云端删除成功 → 清空本机业务数据、登录态，回到未登录状态。
+    setActiveProfileId("default");
+    await clearAllLocalAccountData();
+    try {
+      await sb.auth.signOut();
+    } catch (signOutErr: unknown) {
+      console.warn("[auth] 注销后 signOut 异常（本地已清）", getAuthErrorMessage(signOutErr, "未知错误"));
+    }
+    setState({ user: null, session: null, loading: false, phone: null });
+    return { ok: true };
+  };
+
   return (
-    <AuthCtx.Provider value={{ ...state, login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loginWithWechat, logout, refresh, getRememberedSession, quickLogin }}>
+    <AuthCtx.Provider value={{ ...state, login, verify, loginWithPassword, setPassword, sendEmailCode, verifyEmailCode, loginWithWechat, logout, deleteAccount, refresh, getRememberedSession, quickLogin }}>
       {children}
     </AuthCtx.Provider>
   );
