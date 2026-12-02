@@ -77,6 +77,9 @@ Deno.serve(async (req: Request) => {
     const auth = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: account, error: authError } = await auth.auth.getUser(token);
     if (authError || !account.user) return json({ error: "请重新登录后使用智能功能" }, 401);
+    const sessionClaims = JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+    const { data: sessionActive, error: sessionError } = await auth.rpc("is_account_session_active", { session_id: sessionClaims.session_id || null, account_id: sessionClaims.sub });
+    if (sessionError || !sessionActive) return new Response(JSON.stringify({error:"登录已失效，请重新登录"}), {status:401,headers:{...corsHeaders,"Content-Type":"application/json"}});
     const apiKey = Deno.env.get("ZHIPU_API_KEY");
     if (!apiKey) {
       return json({ error: "ZHIPU_API_KEY 未配置（请到 Supabase Secrets 设置）" }, 500);

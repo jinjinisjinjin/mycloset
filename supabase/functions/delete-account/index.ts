@@ -36,6 +36,17 @@ serve(async (req) => {
     if (authError || !data.user) {
       return json({ ok: false, error: "登录态无效，请重新登录" }, 401);
     }
+    const sessionClaims = JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+    const { data: sessionActive, error: sessionError } = await supabase.rpc("is_account_session_active", { session_id: sessionClaims.session_id || null, account_id: sessionClaims.sub });
+    if (sessionError || !sessionActive) return new Response(JSON.stringify({error:"登录已失效，请重新登录"}), {status:401,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    const now=Math.floor(Date.now()/1000);
+    const recentProof=Array.isArray(sessionClaims.amr)&&sessionClaims.amr.some((proof:{method:string;timestamp:number})=>
+      ["password","otp","totp"].includes(proof.method)&&Number.isFinite(proof.timestamp)&&proof.timestamp<=now&&now-proof.timestamp<900);
+    if(!recentProof)return json({ok:false,error:"为保护衣橱数据，请先重新登录验证身份，再进行注销"},403);
+    // Revoke before listing media, so queued client writes cannot create new
+    // accessible records while deletion is collecting the account's assets.
+    const {error: revokeError}=await supabase.auth.admin.signOut(token,"global");
+    if(revokeError)return json({ok:false,error:"暂时无法保护账号注销操作，请稍后重新登录再试"},503);
     const user = data.user;
     const phoneDigits = (user.phone || "").replace(/\D/g, "");
     const barePhone = /^(?:86)?(1\d{10})$/.exec(phoneDigits)?.[1];
@@ -143,6 +154,12 @@ serve(async (req) => {
       if (error) throw new Error(`删除 ${scope.table} 失败: ${error.code}`);
     }
     if (phones.length) {
+      // Preserve anonymous charge reservations so account deletion cannot reset
+      // the application's SMS spend cap. Remove the phone and usable challenge.
+      const { error: dispatchError } = await supabase.from("sms_dispatches").update({phone:"deleted",code_hash:"",attempts:5,expires_at:new Date().toISOString(),consumed_at:new Date().toISOString()}).in("phone", phones);
+      if(dispatchError)throw dispatchError;
+      const {error: limitError}=await supabase.from("auth_request_limits").delete().in("bucket",phones.map(p=>"verify:"+p));
+      if(limitError)throw limitError;
       const { error } = await supabase.from("sms_verification_codes").delete().in("phone", phones);
       if (error) throw new Error(`删除验证码失败: ${error.code}`);
     }

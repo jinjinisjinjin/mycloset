@@ -16,5 +16,8 @@ Deno.serve(async (req: Request) => {
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data, error } = await sb.auth.getUser(token);
   if (error || !data.user) return json({ error: "登录态已失效" }, 401);
+    const sessionClaims = JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+    const { data: sessionActive, error: sessionError } = await sb.rpc("is_account_session_active", { session_id: sessionClaims.session_id || null, account_id: sessionClaims.sub });
+    if (sessionError || !sessionActive) return new Response(JSON.stringify({error:"登录已失效，请重新登录"}), {status:401,headers:{...corsHeaders,"Content-Type":"application/json"}});
   return json({ code: "LOCAL_PROCESSING_REQUIRED", error: "旧版云端抠图已停止使用，请更新应用后使用本机抠图与手动修整。" }, 410);
 });
