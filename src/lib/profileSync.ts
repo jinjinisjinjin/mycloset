@@ -1,3 +1,5 @@
+import { accountSession } from "./accountSession";
+import { assertStorageHealthy } from "./storageIntegrity";
 /**
  * Profile cloud sync — Supabase profiles table + localStorage fallback + backup.
  */
@@ -34,9 +36,11 @@ function errorMessage(error: unknown): string {
 }
 
 async function isLoggedIn(): Promise<boolean> {
+  loadProfiles(); assertStorageHealthy();
   if (!isCloudSyncEnabled()) return false;
   try {
-    const { data, error } = await sb.auth.getSession();
+    const session = await accountSession();
+    const data = { session }; const error = null;
     if (error) {
       console.warn("[profileSync] 读取登录状态失败:", error.message);
       return false;
@@ -123,9 +127,19 @@ export async function fetchProfileFromCloud(profileUserId: string): Promise<User
   }
 }
 
-export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
+export async function saveProfileToCloud(profile: UserProfile): Promise<UserProfile | null> {
   const loggedIn = await isLoggedIn();
-  if (!loggedIn) { console.warn("[profileSync] save 跳过: 未登录"); return false; }
+  if (!loggedIn || profile.id!==profileId()) return null;
+  const session=await accountSession();if(!session)return null;
+  const p={...profile};
+  for(const field of ["avatarUrl","photoUrl","digitalAvatarUrl"] as const){
+    if(!p[field]?.startsWith("local://"))continue;
+    const {uploadToStorage}=await import("./storage");
+    const url=await uploadToStorage(p[field]!,"profile","main",session.user.id);
+    if(url.startsWith("local://")||url.startsWith("data:"))return null;
+    p[field]=url;
+  }
+  if(profile.id!==profileId())return null;
 
   const payload = {
     user_id: p.id, name: p.name || "自己", bio: p.bio || "",
@@ -148,13 +162,13 @@ export async function saveProfileToCloud(p: UserProfile): Promise<boolean> {
     const { error } = await sb.from("profiles").upsert(payload, { onConflict: "user_id" });
     if (error) {
       console.error("[profileSync] upsert 失败:", error.message, error.code, error.details, error);
-      return false;
+      return null;
     }
     console.log("[profileSync] upsert 成功");
-    return true;
+    return p;
   } catch (error: unknown) {
     console.error("[profileSync] upsert 异常:", errorMessage(error), error);
-    return false;
+    return null;
   }
 }
 
@@ -191,27 +205,34 @@ export async function loadProfileSynced(): Promise<UserProfile> {
   return { id: pid, name: "自己" };
 }
 
+const profileWrites=new Map<string,Promise<UserProfile>>();
 export function isProfilePending(id: string): boolean {
-  return localStorage.getItem(`sk_profile_pending_${id}`) !== null;
+  return localStorage.getItem(`sk_profile_pending_${id}`)!==null || !!loadProfiles().find(p=>p.id===id)?.__pendingCloudSync;
 }
-
 export async function saveProfileSynced(p: UserProfile): Promise<UserProfile> {
-  if (p.id !== profileId()) throw new Error("账号已切换，请重新操作");
-  const locals = loadProfiles();
-  backupLocal(locals);
-  const next = [...locals.filter((profile) => profile.id !== p.id), p];
-  const localSaved = saveProfiles(next);
-  const pendingKey = `sk_profile_pending_${p.id}`;
-  const version = crypto.randomUUID();
-  safeSetItem(pendingKey, version);
-  safeSetItem(`sk_profile_revision_${p.id}`, version);
-
-  if (await saveProfileToCloud(p)) {
-    if (localStorage.getItem(pendingKey) === version) localStorage.removeItem(pendingKey);
-    return p;
-  }
-  if (!localSaved) throw new Error("个人资料未能保存，请检查网络和本机存储空间");
-  return p;
+  if(p.id!==profileId())throw new Error("账号已切换，请重新操作");
+  const locals=loadProfiles();backupLocal(locals);
+  const version=crypto.randomUUID();const pendingProfile={...p,__pendingCloudSync:version};
+  // The queue marker lives atomically with the accepted profile. Running out of
+  // space for a separate flag can never make the next cloud read erase an edit.
+  if(!saveProfiles([...locals.filter(v=>v.id!==p.id),pendingProfile]))throw new Error("个人资料未能保存，请清理存储空间后重试");
+  const pendingKey=`sk_profile_pending_${p.id}`;safeSetItem(pendingKey,version);safeSetItem(`sk_profile_revision_${p.id}`,version);
+  const run=async()=>{
+    const current=()=>loadProfiles().find(v=>v.id===p.id)||p;
+    if(p.id!==profileId() || current().__pendingCloudSync!==version)return current();
+    const portable=await saveProfileToCloud(pendingProfile);
+    if(portable&&p.id===profileId()&&current().__pendingCloudSync===version){
+      const clean={...portable};delete clean.__pendingCloudSync;
+      if(saveProfiles(loadProfiles().map(v=>v.id===p.id?clean:v))){
+        if(localStorage.getItem(pendingKey)===version)localStorage.removeItem(pendingKey);
+        return clean;
+      }
+    }
+    return current();
+  };
+  const before=profileWrites.get(p.id)||Promise.resolve(p);
+  const task=before.catch(()=>p).then(run);profileWrites.set(p.id,task);
+  try{return await task;}finally{if(profileWrites.get(p.id)===task)profileWrites.delete(p.id);}
 }
 
 export async function syncProfileOnLogin(phoneId: string): Promise<void> {

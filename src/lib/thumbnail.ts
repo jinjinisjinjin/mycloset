@@ -69,7 +69,7 @@ export async function convertAllImagesToBase64(el: HTMLElement): Promise<() => v
     const fetchUrl = (stableSrc && stableSrc.startsWith("http")) ? stableSrc : origSrc;
 
     if (fetchUrl !== origSrc) {
-      console.log("[截图] 使用原始URL: " + fetchUrl.slice(0, 100));
+      console.log("[截图] 使用图片原始文件");
     }
 
     const base64 = await imgUrlToBase64(fetchUrl);

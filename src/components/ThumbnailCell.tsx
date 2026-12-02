@@ -38,7 +38,7 @@ export default function ThumbnailCell({
     const lid = ++loadId.current;
     retryCount.current = 0;
     setPhase("skeleton");
-    console.log((logLabel || "[ThumbnailCell]") + " 加载:", src.slice(0, 100));
+    console.log((logLabel || "[ThumbnailCell]") + " 正在加载图片");
 
 
     const MAX = 2;

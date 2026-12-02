@@ -1,5 +1,6 @@
 // Data model & localStorage helpers for Style Keeper
 
+import { readStored, stringList, clothingList, outfitList, favoriteList, profileList, settingsShape, record, setIntegrityScopeResolver } from "./storageIntegrity";
 import { safeSetItem } from "@/lib/storageGuard";
 
 export const DEFAULT_WARDROBE_CATEGORIES = [
@@ -12,8 +13,7 @@ export const WARDROBE_CATEGORIES = DEFAULT_WARDROBE_CATEGORIES;
 const CUSTOM_CATEGORIES_KEY = () => `sk_custom_categories_${userScope()}`;
 
 export function loadCustomCategories(): string[] {
-  const data = localStorage.getItem(CUSTOM_CATEGORIES_KEY());
-  return data ? JSON.parse(data) : [];
+  return readStored(CUSTOM_CATEGORIES_KEY(), stringList, []);
 }
 
 export function saveCustomCategories(cats: string[]) {
@@ -21,9 +21,7 @@ export function saveCustomCategories(cats: string[]) {
 }
 
 export function getDeletedDefaultCategories(): string[] {
-  const key = `sk_deleted_default_categories_${userScope()}`;
-  const data = localStorage.getItem(key);
-  return data ? JSON.parse(data) : [];
+  return readStored(`sk_deleted_default_categories_${userScope()}`, stringList, []);
 }
 
 export function getAllCategories(): string[] {
@@ -136,8 +134,7 @@ export type OutfitScene = string;
 const CUSTOM_SCENES_KEY = () => `sk_custom_scenes_${userScope()}`;
 
 export function loadCustomScenes(): string[] {
-  const data = localStorage.getItem(CUSTOM_SCENES_KEY());
-  return data ? JSON.parse(data) : [];
+  return readStored(CUSTOM_SCENES_KEY(), stringList, []);
 }
 
 export function saveCustomScenes(scenes: string[]) {
@@ -149,8 +146,7 @@ export const DEFAULT_MATERIALS = ["棉", "亚麻", "羊毛", "牛仔", "真丝",
 const CUSTOM_MATERIALS_KEY = () => `sk_custom_materials_${userScope()}`;
 
 export function loadCustomMaterials(): string[] {
-  const data = localStorage.getItem(CUSTOM_MATERIALS_KEY());
-  return data ? JSON.parse(data) : [];
+  return readStored(CUSTOM_MATERIALS_KEY(), stringList, []);
 }
 
 export function saveCustomMaterials(mats: string[]) {
@@ -171,8 +167,7 @@ export const DEFAULT_OUTFIT_STYLES = ["简约", "日系", "通勤", "街头", "�
 const CUSTOM_STYLES_KEY = () => `sk_custom_styles_${userScope()}`;
 
 export function loadCustomStyles(): string[] {
-  const data = localStorage.getItem(CUSTOM_STYLES_KEY());
-  return data ? JSON.parse(data) : [];
+  return readStored(CUSTOM_STYLES_KEY(), stringList, []);
 }
 
 export function saveCustomStyles(styles: string[]) {
@@ -205,6 +200,7 @@ export interface FavoriteRecord {
 }
 
 export function loadFavorites(): FavoriteRecord[] {
+  inspectRecordMetadata("favorites",userScope());
   try {
     const scope = userScope();
     const newKey = KEYS._favorites(scope);
@@ -217,15 +213,18 @@ export function loadFavorites(): FavoriteRecord[] {
         }
       }
     }
-    return data ? JSON.parse(data) : [];
+    return readStored(localStorage.getItem(newKey)!==null||scope!=="default"?newKey:KEYS._old.FAVORITES, favoriteList, []);
   } catch { return []; }
 }
 
 export function saveFavorites(records: FavoriteRecord[]): boolean {
+  inspectRecordMetadata("favorites",userScope());
   return safeSetItem(KEYS._favorites(userScope()), JSON.stringify(records));
 }
 
 export interface UserProfile {
+  /** Internal durable sync marker; excluded from public backups and cloud rows. */
+  __pendingCloudSync?: string;
   id: string;
   name: string;
   bio?: string;
@@ -474,9 +473,17 @@ function migrateItems<T>(oldKey: string, newKey: string): T[] | null {
   return null;
 }
 
+function inspectWardrobeMetadata(scope:string){
+ readStored(`sk_pending_wardrobe_${scope}`,stringList,[]);readStored(`sk_deleted_ids_${scope}`,stringList,[]);
+}
+function inspectRecordMetadata(kind:string,scope:string){
+ readStored(`sk_pending_${kind}_${scope}`,value=>record(value)&&stringList(value.deleted),{deleted:[]});
+}
+
 // Wardrobe
 export function loadWardrobe(): ClothingItem[] {
   const scope = userScope();
+  inspectWardrobeMetadata(scope);
   const newKey = KEYS._wardrobe(scope);
   const oldKey = KEYS._old.WARDROBE;
 
@@ -491,7 +498,7 @@ export function loadWardrobe(): ClothingItem[] {
     }
   }
 
-  const items: ClothingItem[] = data ? JSON.parse(data) : getDefaultWardrobe();
+  const items = readStored<ClothingItem[]>(localStorage.getItem(newKey)!==null||scope!=="default"?newKey:oldKey, clothingList, getDefaultWardrobe());
   // Migrate old "围巾/丝巾/手套" to "围巾" and add new categories to registry if needed
   let changed = false;
   for (const item of items) {
@@ -508,12 +515,14 @@ export function loadWardrobe(): ClothingItem[] {
   return items;
 }
 export function saveWardrobe(items: ClothingItem[]): boolean {
+  inspectWardrobeMetadata(userScope());
   return safeSetItem(KEYS._wardrobe(userScope()), JSON.stringify(items));
 }
 
 // Outfits
 export function loadOutfits(): OutfitRecord[] {
   const scope = userScope();
+  inspectRecordMetadata("outfits",scope);
   const newKey = KEYS._outfits(scope);
   let data = localStorage.getItem(newKey);
   if (!data && scope === "default") {
@@ -524,9 +533,10 @@ export function loadOutfits(): OutfitRecord[] {
       }
     }
   }
-  return data ? JSON.parse(data) : [];
+  return readStored(localStorage.getItem(newKey)!==null||scope!=="default"?newKey:KEYS._old.OUTFITS, outfitList, []);
 }
 export function saveOutfits(records: OutfitRecord[]): boolean {
+  inspectRecordMetadata("outfits",userScope());
   const key = KEYS._outfits(userScope());
   if (safeSetItem(key, JSON.stringify(records))) return true;
 
@@ -538,28 +548,24 @@ export function saveOutfits(records: OutfitRecord[]): boolean {
 // Profiles (multi-character)
 export function loadProfiles(): UserProfile[] {
   const data = localStorage.getItem(KEYS.PROFILES);
-  if (data) return JSON.parse(data);
+  if (data) return readStored(KEYS.PROFILES, profileList, []);
   const defaultProfile: UserProfile = { id: 'default', name: '自己' };
   return [defaultProfile];
 }
 export function saveProfiles(profiles: UserProfile[]): boolean {
-  // Strip base64 avatars BEFORE saving — never store them in localStorage
-  const stripped = profiles.map(p => {
-    if (p.avatarUrl && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
-      return { ...p, avatarUrl: "" };
-    }
-    return p;
-  });
-  return safeSetItem(KEYS.PROFILES, JSON.stringify(stripped));
+  return safeSetItem(KEYS.PROFILES, JSON.stringify(profiles));
 }
 
 // Settings
+let sessionScope: string | null = null;
+export function setSessionScope(id:string):void {sessionScope=id;}
 export function loadSettings(): AppSettings {
-  const data = localStorage.getItem(KEYS.SETTINGS);
-  if (data) return JSON.parse(data);
-  return { priceVisible: true, activeProfileId: 'default' };
+  const settings=readStored<AppSettings>(KEYS.SETTINGS,settingsShape,{priceVisible:true,activeProfileId:'default'});
+  return sessionScope===null?settings:{...settings,activeProfileId:sessionScope};
 }
+setIntegrityScopeResolver(()=>loadSettings().activeProfileId);
 export function saveSettings(settings: AppSettings) {
+  sessionScope=settings.activeProfileId;
   safeSetItem(KEYS.SETTINGS, JSON.stringify(settings));
 }
 
@@ -572,6 +578,7 @@ export function getActiveProfile(): UserProfile {
 
 /** 切换当前活跃 profile —— 不同手机号对应不同 profile */
 export function setActiveProfileId(id: string): void {
+  sessionScope=id;
   const settings = loadSettings();
   settings.activeProfileId = id;
   saveSettings(settings);
@@ -597,7 +604,7 @@ export function loadPosts(): OutfitPost[] {
       }
     }
   }
-  return data ? JSON.parse(data) : [];
+  return readStored(newKey, v => Array.isArray(v) && v.every(x => record(x) && typeof x.id === "string" && Array.isArray(x.items)), []);
 }
 export function savePosts(posts: OutfitPost[]) {
   safeSetItem(KEYS._posts(userScope()), JSON.stringify(posts));
@@ -627,7 +634,7 @@ export function migrateAccountScope(previousScopes: string[], targetScope: strin
   const prefixes = [
     "sk_wardrobe_", "sk_outfits_", "sk_favorites_", "sk_posts_",
     "sk_custom_categories_", "sk_custom_scenes_", "sk_custom_materials_", "sk_custom_styles_",
-    "sk_today_draft_", "sk_deleted_ids_", "sk_cloud_sync_",
+    "sk_today_draft_", "sk_deleted_ids_", "sk_cloud_sync_", "sk_deleted_default_categories_", "sk_config_base_",
     "sk_pending_wardrobe_", "sk_pending_outfits_", "sk_pending_favorites_", "sk_profile_pending_",
   ];
   for (const prefix of prefixes) {

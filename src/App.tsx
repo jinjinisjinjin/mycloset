@@ -1,3 +1,4 @@
+import StorageIntegrityNotice from "@/components/StorageIntegrityNotice";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -6,7 +7,7 @@ import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from "r
 import { useEffect, lazy, Suspense } from "react";
 import { AppProvider } from "@/contexts/AppContext";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import { cleanProfilesOnStartup, setQuotaToastHandler } from "@/lib/storageGuard";
+import { inspectProfilesOnStartup, setQuotaToastHandler } from "@/lib/storageGuard";
 import { toast } from "@/hooks/use-toast";
 import CloudSync from "@/components/CloudSync";
 import BottomNav from "@/components/BottomNav";
@@ -23,6 +24,7 @@ const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const WardrobeInsightsPage = lazy(() => import("@/pages/WardrobeInsightsPage"));
 const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
+const DataProtectionPage = lazy(() => import("@/pages/DataProtectionPage"));
 const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
 const SetPasswordPage = lazy(() => import("@/pages/SetPasswordPage"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
@@ -61,9 +63,9 @@ const PasswordSetupGuard = () => {
 
 const AppContent = () => {
   const { user } = useAuth();
-  // 启动时：清理 localStorage 中的 base64 头像 + 注册 quota toast
+  // 启动时：检查资料完整性并注册存储空间提示
   useEffect(() => {
-    cleanProfilesOnStartup();
+    inspectProfilesOnStartup();
     setQuotaToastHandler((msg) => toast({ title: "⚠️ 存储空间", description: msg }));
 
     // 页面稳定运行后，允许下一次真正的模块缓存故障自动恢复一次。
@@ -75,6 +77,7 @@ const AppContent = () => {
 
   return (
   <>
+    <StorageIntegrityNotice />
     <CloudSync />
     <ScrollRestoration />
     <ErrorBoundary>
@@ -90,6 +93,7 @@ const AppContent = () => {
           <Route path="/profile/insights" element={<WardrobeInsightsPage />} />
           <Route path="/profile/edit" element={<EditProfilePage />} />
           <Route path="/profile/about" element={<AboutPage />} />
+          <Route path="/settings/backup" element={<DataProtectionPage />} />
           <Route path="/settings" element={<AccountSettingsPage />} />
           <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />

@@ -1,11 +1,6 @@
-/**
- * Safe localStorage wrapper — QuotaExceededError protection.
- *
- * All setItem calls go through here. On quota overflow:
- *   1. Strip base64 avatars from sk_profiles
- *   2. If still fails, clear all easily-redownloadable caches
- *   3. Show user-friendly toast
- */
+import { mayWriteStorage, readStored, profileList } from "./storageIntegrity";
+/** Storage pressure may evict downloaded model caches, never sole user photos,
+ * avatars or unverified legacy image entries. Failed saves remain explicit. */
 
 let onQuotaToast: ((msg: string) => void) | null = null;
 
@@ -16,7 +11,6 @@ export function setQuotaToastHandler(handler: (msg: string) => void) {
 
 const imageCachePrefixes = [
   "sk_model_cache",
-  "sk_img_",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,39 +25,13 @@ function isQuotaExceededError(error: unknown): boolean {
 }
 
 /**
- * Aggressive cleanup: strip base64 avatars, then nuke optional caches.
+ * Remove only disposable downloaded model caches.
  * Returns true if cleanup was performed.
  */
 function emergencyCleanup(): boolean {
   let cleaned = false;
 
-  // 1. Strip base64 avatars from sk_profiles
-  try {
-    const raw = localStorage.getItem("sk_profiles");
-    if (raw) {
-      const profiles: unknown = JSON.parse(raw);
-      if (!Array.isArray(profiles)) {
-        console.warn("[storageGuard] sk_profiles 不是数组，跳过头像清理");
-      } else {
-        let changed = false;
-        for (const p of profiles) {
-          if (isRecord(p) && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
-            p.avatarUrl = "";
-            changed = true;
-          }
-        }
-        if (changed) {
-          localStorage.removeItem("sk_profiles"); // free space first
-          localStorage.setItem("sk_profiles", JSON.stringify(profiles));
-          cleaned = true;
-        }
-      }
-    }
-  } catch (error: unknown) {
-    console.warn("[storageGuard] 清理本地头像失败:", error);
-  }
-
-  // 2. Nuke image caches
+  // Only known re-downloadable model files are disposable.
   const removableKeys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
@@ -87,8 +55,11 @@ function emergencyCleanup(): boolean {
  * Safe setItem: try write, on QuotaExceeded → emergency cleanup → retry.
  */
 export function safeSetItem(key: string, value: string): boolean {
+  if (!mayWriteStorage(key)) return false;
   try {
+    const changed = localStorage.getItem(key) !== value;
     localStorage.setItem(key, value);
+    if (changed && /^sk_(?:custom_|deleted_default_categories_)/.test(key)) queueMicrotask(() => window.dispatchEvent(new Event("configuration-changed")));
     return true;
   } catch (error: unknown) {
     if (isQuotaExceededError(error)) {
@@ -119,28 +90,7 @@ export function safeSetItem(key: string, value: string): boolean {
 /**
  * Run once on app load: strip all base64 avatars from existing sk_profiles.
  */
-export function cleanProfilesOnStartup(): void {
-  try {
-    const raw = localStorage.getItem("sk_profiles");
-    if (!raw) return;
-    const profiles: unknown = JSON.parse(raw);
-    if (!Array.isArray(profiles)) {
-      console.warn("[storageGuard] sk_profiles 不是数组，跳过启动清理");
-      return;
-    }
-    let changed = false;
-    for (const p of profiles) {
-      if (isRecord(p) && typeof p.avatarUrl === "string" && p.avatarUrl.startsWith("data:")) {
-        p.avatarUrl = "";
-        changed = true;
-      }
-    }
-    if (changed) {
-      localStorage.removeItem("sk_profiles");
-      localStorage.setItem("sk_profiles", JSON.stringify(profiles));
-      console.log("[storageGuard] Cleaned base64 avatars from sk_profiles");
-    }
-  } catch (error: unknown) {
-    console.warn("[storageGuard] 启动清理头像失败:", error);
-  }
+export function inspectProfilesOnStartup(): void {
+  // Historical entry point: inspect, never erase the only local avatar copy.
+  if(localStorage.getItem("sk_profiles")!==null)readStored("sk_profiles",profileList,[]);
 }

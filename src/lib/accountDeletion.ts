@@ -1,3 +1,6 @@
+import { resetStorageIntegrityMemory } from "./storageIntegrity";
+import { clearRecoverySnapshots } from "./recoveryJournal";
+import { NativeDataProtection } from "./nativeDataProtection";
 /**
  * 注销账号：本地数据全清
  * 云端数据由 Edge Function delete-account 删除；这里只负责本机残留。
@@ -31,6 +34,7 @@ export async function clearAllLocalAccountData(): Promise<boolean> {
   // 2) Capacitor Preferences（原生端登录态、会话等也存这里）
   try {
     if (Capacitor.isNativePlatform()) {
+      await NativeDataProtection.clearSessions();
       const { keys } = await Preferences.keys();
       for (const key of keys) {
         await Preferences.remove({ key });
@@ -44,9 +48,11 @@ export async function clearAllLocalAccountData(): Promise<boolean> {
   // 3) IndexedDB 图片缓存
   try {
     await clearAllImageCache();
+    await clearRecoverySnapshots();
   } catch (error) {
     cleared = false;
     console.warn("[accountDeletion] 清理图片缓存失败", error);
   }
+  resetStorageIntegrityMemory();
   return cleared;
 }

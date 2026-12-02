@@ -14,6 +14,7 @@ const DB_VERSION = 1;
 const STORE_NAME = "images";
 const MAX_CACHE_MB = 50; // 最大缓存 50MB
 let cacheGeneration = 0;
+export function imageCacheGeneration(){return cacheGeneration;}
 const LOW_STORAGE_WARN_MB = 5; // 低于 5MB 触发清理
 
 /** 本地图片引用前缀：未登录用户图片存 IndexedDB，imageUrl 仅保存 `local://<key>` 引用 */

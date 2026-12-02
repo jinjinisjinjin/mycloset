@@ -18,8 +18,8 @@ describe("localStorage 存储保护", () => {
   });
 
   it("容量不足时会清完全部可重建缓存后重试", () => {
-    localStorage.setItem("sk_img_a", "a");
-    localStorage.setItem("sk_img_b", "b");
+    localStorage.setItem("sk_model_cache_a", "a");
+    localStorage.setItem("sk_model_cache_b", "b");
     const originalSetItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem")
       .mockImplementationOnce(() => {
@@ -31,8 +31,8 @@ describe("localStorage 存储保护", () => {
 
     expect(safeSetItem("important", "kept")).toBe(true);
     expect(localStorage.getItem("important")).toBe("kept");
-    expect(localStorage.getItem("sk_img_a")).toBeNull();
-    expect(localStorage.getItem("sk_img_b")).toBeNull();
+    expect(localStorage.getItem("sk_model_cache_a")).toBeNull();
+    expect(localStorage.getItem("sk_model_cache_b")).toBeNull();
   });
 
   it("清理后仍无法写入时返回失败且不谎报已保存", () => {
@@ -81,4 +81,10 @@ describe("localStorage 存储保护", () => {
     expect(localStorage.getItem("sk_favorites")).toBe(payload);
     expect(localStorage.getItem("sk_favorites_default")).toBeNull();
   });
+});
+
+it("never removes a sole local avatar or unverified legacy photo when storage fills up",()=>{
+ localStorage.clear();localStorage.setItem("sk_profiles",JSON.stringify([{id:"default",name:"自己",avatarUrl:"data:image/png;base64,original"}]));localStorage.setItem("sk_img_legacy","sole image");
+ const before=localStorage.getItem("sk_profiles");vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new DOMException("quota","QuotaExceededError")});
+ expect(safeSetItem("record","new")).toBe(false);expect(localStorage.getItem("sk_profiles")).toBe(before);expect(localStorage.getItem("sk_img_legacy")).toBe("sole image");vi.restoreAllMocks();
 });

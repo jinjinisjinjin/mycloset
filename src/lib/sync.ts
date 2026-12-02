@@ -1,3 +1,5 @@
+import { accountSession } from "./accountSession";
+import { assertStorageHealthy, readStored, stringList } from "./storageIntegrity";
 /**
  * Wardrobe localStorage ↔ Supabase sync bridge.
  * Only syncs when user is logged in — user_id scoped.
@@ -15,18 +17,17 @@ import { saveWardrobe, loadWardrobe } from "@/lib/store";
 import { safeSetItem } from "@/lib/storageGuard";
 
 async function currentUserId(): Promise<string | null> {
+  loadWardrobe(); getTombs(); readStored<string[]>(pendingKey(), stringList, []); assertStorageHealthy();
   if (!isCloudSyncEnabled()) return null;
   try {
-    const { data } = await sb.auth.getSession();
-    return data.session?.user?.id ?? null;
+    return (await accountSession())?.user.id ?? null;
   } catch { return null; }
 }
 
 const getTombKey = (scope = syncScope()) => `sk_deleted_ids_${scope}`;
 
 function getTombs(scope = syncScope()): Set<string> {
-  try { const raw = localStorage.getItem(getTombKey(scope)); return new Set(raw ? JSON.parse(raw) : []); }
-  catch { return new Set(); }
+  return new Set(readStored<string[]>(getTombKey(scope), stringList, []));
 }
 function addTomb(id: string, scope: string) {
   const t = getTombs(scope); t.add(id);
@@ -71,7 +72,7 @@ export function initializeWardrobeSync(): void {
   const scope = syncScope();
   const initialized = `sk_wardrobe_sync_initialized_${scope}`;
   if (localStorage.getItem(initialized) === "true") return;
-  const pending = new Set<string>(JSON.parse(localStorage.getItem(pendingKey(scope)) || "[]"));
+  const pending = new Set<string>(readStored<string[]>(pendingKey(scope), stringList, []));
   const tombs = getTombs(scope);
   for (const item of loadWardrobe()) {
     if (!tombs.has(item.id)) pending.add(item.id);
@@ -92,7 +93,7 @@ async function cloudItemId(id: string, userId: string): Promise<string> {
 export async function syncInsert(item: ClothingItem): Promise<string | null> {
   const scope = syncScope();
   const key = pendingKey(scope);
-  const pending = new Set<string>(JSON.parse(localStorage.getItem(key) || "[]"));
+  const pending = new Set<string>(readStored<string[]>(key, stringList, []));
   pending.add(item.id);
   safeSetItem(`sk_wardrobe_revision_${scope}`, crypto.randomUUID());
   safeSetItem(key, JSON.stringify([...pending]));
@@ -126,8 +127,8 @@ export async function syncInsert(item: ClothingItem): Promise<string | null> {
       const current = loadWardrobe();
       const latest = current.find((entry) => entry.id === item.id);
       if (latest && JSON.stringify(latest) === JSON.stringify(item)) {
-        saveWardrobe(current.map((entry) => entry.id === item.id ? syncedItem : entry));
-        const remaining = (JSON.parse(localStorage.getItem(key) || "[]") as string[])
+        if(!saveWardrobe(current.map((entry) => entry.id === item.id ? syncedItem : entry)))return item.id;
+        const remaining = (readStored<string[]>(key, stringList, []))
           .filter((id) => id !== item.id);
         if (remaining.length) safeSetItem(key, JSON.stringify(remaining));
         else localStorage.removeItem(key);
@@ -150,7 +151,7 @@ export async function syncDelete(id: string): Promise<void> {
   addTomb(id, scope);
   safeSetItem(`sk_wardrobe_revision_${scope}`, crypto.randomUUID());
   const key = pendingKey(scope);
-  const remaining = (JSON.parse(localStorage.getItem(key) || "[]") as string[]).filter((value) => value !== id);
+  const remaining = (readStored<string[]>(key, stringList, [])).filter((value) => value !== id);
   if (remaining.length) safeSetItem(key, JSON.stringify(remaining));
   else localStorage.removeItem(key);
   await writeItem(scope, id, async () => {
@@ -191,7 +192,7 @@ export async function syncLoad(): Promise<ClothingItem[] | null> {
     if (scope !== syncScope()) return null;
     if (revision !== localStorage.getItem(`sk_wardrobe_revision_${scope}`)) return loadWardrobe();
     const cloud = rows.map(rowToClothingItem);
-    const dirty = new Set<string>(JSON.parse(localStorage.getItem(pendingKey()) || "[]"));
+    const dirty = new Set<string>(readStored<string[]>(pendingKey(), stringList, []));
     const merged = new Map(cloud.map((item) => [item.id, item]));
     for (const item of loadWardrobe()) {
       if (dirty.has(item.id)) merged.set(item.id, item);

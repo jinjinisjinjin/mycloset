@@ -10,6 +10,9 @@ vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: mocks.native 
 vi.mock("@capacitor/preferences", () => ({ Preferences: { keys: mocks.keys, remove: mocks.remove } }));
 vi.mock("@/lib/imageCache", () => ({ clearAllImageCache: mocks.clearImages }));
 
+vi.mock("@/lib/nativeDataProtection", () => ({NativeDataProtection:{clearSessions:async()=>{}}}));
+vi.mock("@/lib/recoveryJournal", () => ({clearRecoverySnapshots:async()=>{}}));
+
 import { clearAllLocalAccountData } from "@/lib/accountDeletion";
 
 beforeEach(() => {

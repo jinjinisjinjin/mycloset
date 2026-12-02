@@ -1,3 +1,5 @@
+import { accountSession } from "./accountSession";
+import { assertStorageHealthy, readStored, record, stringList } from "./storageIntegrity";
 import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
 import { safeSetItem } from "./storageGuard";
 import { sb, TABLES } from "@/lib/supabase";
@@ -14,12 +16,12 @@ import {
   cacheKeyFromUrl,
   getCachedBlob,
   LOCAL_PREFIX,
+  imageCacheGeneration,
 } from "@/lib/imageCache";
 import { syncInsert, syncLoad, flushWardrobeDeletes, initializeWardrobeSync } from "@/lib/sync";
 
 // ── 图片存储 ──
 const BUCKET = "clothing-images";
-const CACHE_MAX_WIDTH = 600;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -49,32 +51,6 @@ function assertNoSupabaseError(
   }
 }
 
-/** 将 base64 图片等比缩放至 maxWidth，返回 base64。 */
-function downsampleBase64(base64DataUrl: string, maxWidth: number): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      if (img.width <= maxWidth) {
-        resolve(base64DataUrl);
-        return;
-      }
-      const scale = maxWidth / img.width;
-      const canvas = document.createElement("canvas");
-      canvas.width = maxWidth;
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        resolve(base64DataUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.8));
-    };
-    img.onerror = () => resolve(base64DataUrl);
-    img.src = base64DataUrl;
-  });
-}
-
 function base64ToBlob(base64DataUrl: string): Blob | null {
   const match = base64DataUrl.match(/^data:(.*?);base64,(.*)$/);
   if (!match) return null;
@@ -82,21 +58,6 @@ function base64ToBlob(base64DataUrl: string): Blob | null {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new Blob([bytes], { type: match[1] });
-}
-
-/** 缩略图缓存属于可重建数据；失败必须可观测，但不阻断主数据保存。 */
-async function cacheToLocal(base64DataUrl: string, cacheKey: string): Promise<void> {
-  const blob = base64ToBlob(base64DataUrl);
-  if (!blob) {
-    console.warn(`[storage] 无法解析缩略图缓存数据: ${cacheKey}`);
-    return;
-  }
-  try {
-    await ensureCacheSpace(blob.size);
-    await cacheImage(cacheKey, blob);
-  } catch (error: unknown) {
-    console.warn(`[storage] 缩略图缓存失败: ${cacheKey}`, error);
-  }
 }
 
 /** 原始本地图属于主数据：只有 IndexedDB 事务完成后才返回 local:// 引用。 */
@@ -107,16 +68,18 @@ async function persistOriginalLocally(
 ): Promise<string> {
   const blob = base64ToBlob(base64DataUrl);
   if (!blob) throw new Error("图片不是有效的 base64 数据");
-  const key = `local_${itemId}_${variant}`;
+  const key = `local_${itemId}_${variant}_${crypto.randomUUID()}`;
   await ensureCacheSpace(blob.size);
   await cacheImage(key, blob);
   return `${LOCAL_PREFIX}${key}`;
 }
 
 async function currentSession() {
+  loadWardrobe(); loadOutfits(); loadFavorites(); assertStorageHealthy();
   if (!isCloudSyncEnabled()) return null;
   try {
-    const { data, error } = await sb.auth.getSession();
+    const session = await accountSession();
+    const data = { session }; const error = null;
     if (error) {
       console.warn("[storage] 获取登录状态失败:", error.message);
       return null;
@@ -171,100 +134,40 @@ export async function uploadAvatar(base64DataUrl: string, userId: string): Promi
   }
 }
 
+async function uploadOriginalBlob(blob:Blob,itemId:string,variant:string,accountId:string):Promise<string>{
+ const scope=syncScope(),generation=imageCacheGeneration();
+ const bytes=await blob.arrayBuffer();
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+ const memoKey=`uploaded_${accountId}_${hash}`;
+ const memo=await getCachedBlob(memoKey);
+ if(memo){try{const url=JSON.parse(await memo.text()).url;
+  if(typeof url==="string"&&url.startsWith(import.meta.env.VITE_SUPABASE_URL+"/storage/v1/object/public/clothing-images/"+accountId+"/"))return url;
+ }catch{/* stale optional upload cache; original blob remains authoritative */}}
+ const ext=blob.type.includes("png")?"png":blob.type.includes("webp")?"webp":"jpg";
+ const path=`${accountId}/${itemId}/${variant}_${crypto.randomUUID()}.${ext}`;
+ const {error}=await withTimeout(sb.storage.from(BUCKET).upload(path,blob,{upsert:false,contentType:blob.type}),20000,"图片上传超时，本机原图已保留");
+ if(error)throw new Error("图片上传失败，本机原图已保留");
+ const {data}=sb.storage.from(BUCKET).getPublicUrl(path);
+ if(scope===syncScope()&&generation===imageCacheGeneration()){
+  await cacheImage(memoKey,new Blob([JSON.stringify({url:data.publicUrl})],{type:"application/json"})).catch(()=>{});
+  await cacheImage(`account_${scope}_${cacheKeyFromUrl(data.publicUrl)}`,blob).catch(()=>{});
+ }
+ return data.publicUrl;
+}
 export async function uploadToStorage(
-  base64DataUrl: string,
-  itemId: string,
-  variant: "main" | "transparent" = "main",
-  expectedAccount?: string,
-): Promise<string> {
-  if (base64DataUrl.startsWith("https://") && base64DataUrl.includes("supabase")) {
-    return base64DataUrl;
-  }
-
-  const session = await currentSession();
-  if (expectedAccount && session?.user.id !== expectedAccount) return base64DataUrl;
-
-  // 已有本地引用：未登录时保持原引用，登录后再尝试迁移到云端。
-  if (base64DataUrl.startsWith(LOCAL_PREFIX)) {
-    if (!session) return base64DataUrl;
-    const key = base64DataUrl.slice(LOCAL_PREFIX.length);
-    const blob = await getCachedBlob(key);
-    if (!blob) {
-      console.error(`[storage] 本地图片引用已失效: ${key}`);
-      return base64DataUrl;
-    }
-    const ext = blob.type.includes("png") ? "png" : "jpg";
-      const path = `${session.user.id}/${itemId}/${variant}_${crypto.randomUUID()}.${ext}`;
-      try {
-        const { error } = await withTimeout(
-          sb.storage.from(BUCKET).upload(path, blob, {
-            upsert: true,
-            contentType: blob.type,
-          }),
-          20000,
-          "本地图迁移云端超时，请检查网络后重试",
-        );
-        if (error) {
-          console.warn("[storage] 本地图迁移云端失败:", error.message);
-          return base64DataUrl;
-        }
-      const { data } = sb.storage.from(BUCKET).getPublicUrl(path);
-      void cacheImage(cacheKeyFromUrl(data.publicUrl), blob).catch((error: unknown) => {
-        console.warn("[storage] 云端图片本地缓存失败:", error);
-      });
-      return data.publicUrl;
-    } catch (error: unknown) {
-      console.warn("[storage] 本地图迁移云端异常:", errorMessage(error));
-      return base64DataUrl;
-    }
-  }
-
-  if (!base64ToBlob(base64DataUrl)) return base64DataUrl;
-
-  if (!session) {
-    try {
-      const localUrl = await persistOriginalLocally(base64DataUrl, itemId, variant);
-      console.log("[storage] 未登录，原图已持久化到 IndexedDB");
-      return localUrl;
-    } catch (error: unknown) {
-      // 保留原始 base64 比返回一个不存在的 local:// 引用更安全。
-      console.error("[storage] 原图本地持久化失败，保留 base64:", error);
-      return base64DataUrl;
-    }
-  }
-
-  const blob = base64ToBlob(base64DataUrl);
-  if (!blob) return base64DataUrl;
-  const ext = blob.type.includes("jpeg") || blob.type.includes("jpg") ? "jpg" : "png";
-  const path = `${session.user.id}/${itemId}/${variant}_${crypto.randomUUID()}.${ext}`;
-  try {
-    const { error } = await withTimeout(
-      sb.storage.from(BUCKET).upload(path, blob, {
-        upsert: true,
-        contentType: blob.type,
-      }),
-      20000,
-      "图片上传超时，请检查网络后重试",
-    );
-    if (error) throw new Error(error.message);
-
-    const { data } = sb.storage.from(BUCKET).getPublicUrl(path);
-    const cacheKey = cacheKeyFromUrl(data.publicUrl);
-    void downsampleBase64(base64DataUrl, CACHE_MAX_WIDTH)
-      .then((downsampled) => cacheToLocal(downsampled, cacheKey))
-      .catch((error: unknown) => {
-        console.warn("[storage] 生成本地缩略图失败:", error);
-      });
-    return data.publicUrl;
-  } catch (error: unknown) {
-    console.warn("[storage] 图片上传未完成，先保存到本机:", errorMessage(error));
-    try {
-      return await persistOriginalLocally(base64DataUrl, itemId, variant);
-    } catch (localError) {
-      console.warn("[storage] 图片本机保存失败", localError);
-      return base64DataUrl;
-    }
-  }
+ source:string,itemId:string,variant:"main"|"transparent"="main",expectedAccount?:string,
+):Promise<string>{
+ if(source.startsWith("https://")&&source.includes("supabase"))return source;
+ const session=await currentSession();
+ if(expectedAccount&&session?.user.id!==expectedAccount)return source;
+ if(source.startsWith(LOCAL_PREFIX)){
+  if(!session)return source;
+  const blob=await getCachedBlob(source.slice(LOCAL_PREFIX.length));if(!blob)return source;
+  try{return await uploadOriginalBlob(blob,itemId,variant,session.user.id);}catch{return source;}
+ }
+ const blob=base64ToBlob(source);if(!blob)return source;
+ if(session){try{return await uploadOriginalBlob(blob,itemId,variant,session.user.id);}catch{/* preserve sole original before returning */}}
+ try{return await persistOriginalLocally(source,itemId,variant);}catch{return source;}
 }
 
 // ── 判断登录状态 ──
@@ -301,6 +204,26 @@ export function hasPendingRecords(kind: string): boolean {
   return localStorage.getItem(recordSyncKey(kind)) !== null;
 }
 
+async function uploadRecordMedia<T>(value:T,accountId:string):Promise<T>{
+ const mapped=new Map<string,Promise<string>>();
+ const imageFields=new Set(["imageUrl","transparentUrl","rendered3dUrl","thumbnail","avatarUrl","photoUrl","digitalAvatarUrl"]);
+ async function walk(v:unknown):Promise<unknown>{
+  if(Array.isArray(v))return Promise.all(v.map(walk));
+  if(v&&typeof v==="object"){
+   const result:Record<string,unknown>={};
+   for(const [key,entry] of Object.entries(v)){
+    if(imageFields.has(key)&&typeof entry==="string"&&entry.startsWith(LOCAL_PREFIX)){
+     if(!mapped.has(entry))mapped.set(entry,uploadToStorage(entry,"records","main",accountId).then(url=>{if(url.startsWith(LOCAL_PREFIX)||url.startsWith("data:"))throw new Error("历史图片尚未上传，本机记录已保留");return url;}));
+     result[key]=await mapped.get(entry);
+    }else result[key]=await walk(entry);
+   }
+   return result;
+  }
+  return v;
+ }
+ return await walk(value) as T;
+}
+
 async function saveRecords(
   kind: "outfits" | "favorites",
   records: OutfitRecord[] | FavoriteRecord[],
@@ -309,7 +232,11 @@ async function saveRecords(
 ): Promise<void> {
   const scope = syncScope();
   const key = recordSyncKey(kind, scope);
-  const oldPending = JSON.parse(localStorage.getItem(key) || '{"deleted":[]}') as { deleted: string[] };
+  if(!localSaved)throw new Error("本机空间不足，本次记录更改未保存，请清理后重试");
+  const beforePending=localStorage.getItem(key);
+  const revisionKey=`sk_records_revision_${kind}_${scope}`;
+  const beforeRevision=localStorage.getItem(revisionKey);
+  const oldPending = readStored<{deleted:string[]}>(key, v => record(v) && stringList(v.deleted), {deleted:[]});
   const identity = (record: OutfitRecord | FavoriteRecord) => kind === "favorites"
     ? favoriteRecordKey(record as FavoriteRecord) : record.date;
   const retained = new Set(records.map(identity));
@@ -319,6 +246,18 @@ async function saveRecords(
   const pending = JSON.stringify({ version, deleted });
   safeSetItem(`sk_records_revision_${kind}_${scope}`, version);
   const pendingSaved = safeSetItem(key, pending);
+  if(!pendingSaved){
+    // Undo the synchronous staging write where possible. If storage itself is
+    // unavailable, invalidate the baseline so no later empty-cloud read can
+    // overwrite the remaining local snapshot without first reserving a queue.
+    try{
+      if(beforeRevision===null)localStorage.removeItem(revisionKey);else localStorage.setItem(revisionKey,beforeRevision);
+      if(beforePending===null)localStorage.removeItem(key);else localStorage.setItem(key,beforePending);
+      if(kind==="outfits")saveLocalOutfits(previous as OutfitRecord[]);else saveLocalFavorites(previous as FavoriteRecord[]);
+    }catch{/* local snapshot remains protected by the invalidated baseline */}
+    finally{localStorage.removeItem(`sk_records_sync_initialized_${kind}_${scope}`);}
+    throw new Error("同步队列未能保存，已保留原记录，请清理存储空间后重试");
+  }
   if (!isCloudSyncEnabled(scope)) {
     if (!localSaved || !pendingSaved) throw new Error("本机数据未能完整保存，请检查存储空间");
     return;
@@ -329,11 +268,17 @@ async function saveRecords(
     return;
   }
   const run = async () => {
+    const portable=await uploadRecordMedia(records,session.user.id);
+    if(scope!==syncScope())throw new Error("账号已切换，本机记录已保留");
     const { error } = await sb.rpc("save_account_records", {
-      record_kind: kind, records, deleted_dates: deleted, expected_account_id: session.user.id,
+      record_kind: kind, records:portable, deleted_dates: deleted, expected_account_id: session.user.id,
     });
     assertNoSupabaseError(error, localSaved ? "云端同步失败，本机记录已保留" : "本机和云端均未保存，请检查网络和存储空间");
-    if (localStorage.getItem(key) === pending) localStorage.removeItem(key);
+    if (scope===syncScope()&&localStorage.getItem(key)===pending){
+      const saved=kind==="outfits"?saveLocalOutfits(portable as OutfitRecord[]):saveLocalFavorites(portable as FavoriteRecord[]);
+      if(!saved)throw new Error("云端已保存，本机空间不足，仍保留待重试状态");
+      localStorage.removeItem(key);
+    }
   };
   const previousTask = recordQueues.get(key) || Promise.resolve();
   const task = previousTask.catch(() => {}).then(run);
@@ -371,6 +316,7 @@ export async function getWardrobe(): Promise<ClothingItem[]> {
 
 // ═══════════ Outfits ═══════════
 export async function saveOutfits(records: OutfitRecord[]): Promise<void> {
+  loadOutfits(); assertStorageHealthy();
   const previous = loadOutfits();
   const saved = saveLocalOutfits(records);
   await saveRecords("outfits", records, previous, saved);
@@ -403,6 +349,7 @@ export async function getOutfits(): Promise<OutfitRecord[]> {
 
 // ═══════════ Favorites ═══════════
 export async function saveFavorites(records: FavoriteRecord[]): Promise<void> {
+  loadFavorites(); assertStorageHealthy();
   const previous = loadFavorites();
   const saved = saveLocalFavorites(records);
   await saveRecords("favorites", records, previous, saved);
@@ -456,7 +403,7 @@ export async function getUserProfile(): Promise<UserProfile> {
 export async function syncLocalToCloud(pendingOnly = false): Promise<{ success: number; failed: number }> {
   let success = 0;
   let failed = 0;
-  if (!await uid()) return { success, failed };
+  if (!await uid()) throw new Error("无法验证登录状态，请检查网络并重新登录。本机数据已保留");
   initializeWardrobeSync();
   initializeRecordSync("outfits");
   initializeRecordSync("favorites");
@@ -469,7 +416,7 @@ export async function syncLocalToCloud(pendingOnly = false): Promise<{ success: 
       success += localOutfits.length;
     } catch (error: unknown) {
       console.warn("[storage] 本地穿搭同步失败:", error);
-      failed += localOutfits.length;
+      failed += Math.max(1,localOutfits.length);
     }
   }
 
@@ -480,11 +427,11 @@ export async function syncLocalToCloud(pendingOnly = false): Promise<{ success: 
       success += localFavorites.length;
     } catch (error: unknown) {
       console.warn("[storage] 本地收藏同步失败:", error);
-      failed += localFavorites.length;
+      failed += Math.max(1,localFavorites.length);
     }
   }
 
-  const pendingItems = new Set<string>(JSON.parse(localStorage.getItem(`sk_pending_wardrobe_${syncScope()}`) || "[]"));
+  const pendingItems = new Set<string>(readStored<string[]>(`sk_pending_wardrobe_${syncScope()}`,stringList,[]));
   for (const item of loadWardrobe()) {
     if (pendingOnly && !pendingItems.has(item.id)) continue;
     if (await syncInsert(item)) success += 1;

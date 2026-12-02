@@ -10,7 +10,7 @@ import { favoriteRecordKey, matchesFavorite } from "@/lib/favoriteIdentity";
 import { saveFavorites as saveCloudFavorites, hasPendingRecords } from "@/lib/storage";
 import { saveFavorites, loadFavorites, saveSettings } from "@/lib/store";
 
-const item = (id: string) => ({ id } as ClothingItem);
+const item = (id: string) => ({ id, category: "上衣", imageUrl:"", tags:[], price:0, tempRange:[10,25], addedAt:"2026-12-01" } as ClothingItem);
 const first: FavoriteRecord = { date: "2026-12-01", favoritedAt: "2026-12-01T08:00:00.000Z", items: [item("shirt")], thumbnail: "first" };
 const second: FavoriteRecord = { date: first.date, favoritedAt: "2026-12-01T09:00:00.000Z", items: [item("dress")], thumbnail: "second" };
 
@@ -18,7 +18,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   saveSettings({ activeProfileId: "account-a", priceVisible: true });
-  backend.rpc.mockResolvedValue({ error: null });
+  backend.rpc.mockImplementation(async (name) => name==="is_current_session_active" ? {data:true,error:null} : {error:null});
 });
 
 it("distinguishes different favorites from the same day", () => {
@@ -46,12 +46,13 @@ it("deletes only the selected favorite rather than every favorite from that date
 
 it("keeps an exact offline deletion pending, and cancels it if that favorite is restored", async () => {
   saveFavorites([first, second]);
-  backend.rpc.mockResolvedValueOnce({ error: { message: "private database details" } });
+  backend.rpc.mockImplementation(async name => name==="is_current_session_active" ? {data:true,error:null} : {error:{message:"private database details"}});
   const failure = await saveCloudFavorites([second]).catch(error => error);
   expect(failure.message).toContain("本机记录已保留");
   expect(failure.message).not.toContain("private database details");
   expect(loadFavorites()).toEqual([second]);
   expect(hasPendingRecords("favorites")).toBe(true);
+  backend.rpc.mockImplementation(async name => name==="is_current_session_active" ? {data:true,error:null} : {error:null});
   await saveCloudFavorites([first, second]);
   expect(backend.rpc).toHaveBeenLastCalledWith("save_account_records", expect.objectContaining({
     records: [first, second], deleted_dates: [],

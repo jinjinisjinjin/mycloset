@@ -1,3 +1,4 @@
+import { getSessionItem,setSessionItem,removeSessionItem } from "./sessionStorage";
 import { createClient } from "@supabase/supabase-js";
 import { safeSetItem } from "@/lib/storageGuard";
 
@@ -9,13 +10,13 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   throw new Error("缺少环境变量 VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY，请在 .env 或部署平台中配置");
 }
 
+export const AUTH_STORAGE_KEY = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
-    // 关闭自动刷新：短信登录拿到的自签 JWT 的 refresh_token 是假的，
-    // autoRefreshToken 会在后台拿假 token 刷新被拒 → 触发 SIGNED_OUT 把用户踢回登录页。
-    // 改为前端手动刷新（仅对真实密码会话），自签 token 靠 30 天有效期自然过期。
-    autoRefreshToken: false,
+    autoRefreshToken: true,
+    storage: {getItem:getSessionItem,setItem:setSessionItem,removeItem:removeSessionItem},
     // 必须开启：微信等 OAuth 登录跳回时，客户端要从 URL 里解析登录态
     detectSessionInUrl: true,
   },

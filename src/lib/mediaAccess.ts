@@ -17,7 +17,7 @@ export function storageImagePath(source: string): string | null {
 export async function downloadAccountImage(source: string): Promise<Blob> {
   const path = storageImagePath(source);
   if (!path) throw new Error("图片地址无效");
-  const { data, error } = await sb.storage.from("clothing-images").createSignedUrl(path, 300);
+  const { data, error } = await sb.storage.from("clothing-images").createSignedUrl(path, 60);
   if (error || !data) throw new Error("无法访问这张图片，请确认账号和网络");
   return withRequestTimeout(async (signal) => {
     const response = await fetch(data.signedUrl, { signal });

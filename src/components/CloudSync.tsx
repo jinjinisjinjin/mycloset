@@ -1,8 +1,9 @@
+import { syncConfiguration } from "@/lib/configurationSync";
 import { useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { syncLocalToCloud } from "@/lib/storage";
 import { syncProfileOnLogin } from "@/lib/profileSync";
-import { isCloudSyncEnabled } from "@/lib/syncPreference";
+import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
 
 export default function CloudSync() {
   const { user } = useAuth();
@@ -17,7 +18,8 @@ export default function CloudSync() {
       if (syncing) { retryRequested = true; return; }
       syncing = true;
       try {
-        await syncProfileOnLogin(user.phone || user.id);
+        await syncConfiguration();
+        await syncProfileOnLogin(syncScope());
         if (!cancelled) await syncLocalToCloud(true);
       } catch (error: unknown) {
         console.warn("[云同步] 本机数据保留，等待重试", error);
@@ -34,11 +36,13 @@ export default function CloudSync() {
     window.addEventListener("online", retry);
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("cloud-sync-changed", retry);
+    window.addEventListener("configuration-changed", retry);
     return () => {
       cancelled = true;
       window.removeEventListener("online", retry);
       document.removeEventListener("visibilitychange", retry);
       window.removeEventListener("cloud-sync-changed", retry);
+      window.removeEventListener("configuration-changed", retry);
     };
   }, [user?.id]);
 

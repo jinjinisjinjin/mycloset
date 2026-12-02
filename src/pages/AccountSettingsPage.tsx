@@ -1,3 +1,6 @@
+import { syncConfiguration } from "@/lib/configurationSync";
+import AccountSyncStatus from "@/components/AccountSyncStatus";
+import { sb } from "@/lib/supabase";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, ToggleLeft, ToggleRight, AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -19,6 +22,7 @@ export default function AccountSettingsPage() {
   const handleSyncToCloud = async () => {
     setSyncing(true);
     try {
+      await syncConfiguration();
       const { success, failed } = await syncLocalToCloud();
       toast({ title: failed ? `${success} 条同步成功，${failed} 条待重试` : `同步完成，共 ${success} 条`, duration: 2000 });
     } catch (error: unknown) {
@@ -31,6 +35,7 @@ export default function AccountSettingsPage() {
   const handleRestoreFromCloud = async () => {
     setSyncing(true);
     try {
+      await syncConfiguration();
       const count = await restoreCloudToLocal();
       toast({ title: `恢复了 ${count} 条记录`, duration: 1500 });
     } catch (error: unknown) {
@@ -41,8 +46,8 @@ export default function AccountSettingsPage() {
   };
 
   const handleLogout = async () => {
-    await logout();
-    toast({ title: "已退出登录，本地数据不受影响", duration: 1000 });
+    const result=await logout();
+    toast({ title: result.warning || "已退出登录，本地数据不受影响", duration: result.warning ? 5000 : 1000 });
     navigate("/profile", { replace: true });
   };
 
@@ -87,6 +92,12 @@ export default function AccountSettingsPage() {
         <ChevronRight size={16} className="text-muted-foreground" />
       </button>
 
+      <button onClick={() => navigate("/settings/backup")} className="w-full bg-white rounded-xl px-4 py-3 mb-3 flex justify-between"><span>数据与备份</span><ChevronRight size={16}/></button>
+      {user && <button onClick={async()=>{
+        const {error}=await sb.auth.signOut({scope:"others"});
+        toast({title:error?"未能退出其他设备，请检查网络后重试":"已退出其他设备，当前设备保持登录"});
+      }} className="w-full bg-white rounded-xl px-4 py-3 mb-3 text-left">退出其他设备登录</button>}
+      {user && <AccountSyncStatus />}
       {/* Cloud sync toggle */}
       <div className="bg-white rounded-xl px-4 py-3 shadow-sm mb-3 flex items-center justify-between">
         <div>
@@ -161,7 +172,7 @@ export default function AccountSettingsPage() {
             </div>
             <p className="text-sm text-foreground mb-2">此操作不可恢复，请谨慎考虑。</p>
             <p className="text-xs text-muted-foreground leading-relaxed mb-4">
-              注销后，你的账号、衣橱单品、穿搭记录、收藏、个人资料，以及本机保存的图片缓存将被<strong className="text-red-500">永久删除</strong>，无法找回。
+              注销后，你的账号、衣橱单品、穿搭记录、收藏、个人资料，以及本机保存的图片缓存将被<strong className="text-red-500">永久删除</strong>。此设备上游客衣橱和其他账号的本机缓存也会清空，请先导出需要保留的备份。
             </p>
             <label className="flex items-start gap-2 mb-5 cursor-pointer">
               <input

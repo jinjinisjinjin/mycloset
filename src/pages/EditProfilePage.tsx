@@ -141,7 +141,6 @@ export default function EditProfilePage() {
     try {
       let url = avatar;
 
-    console.log("[编辑资料] 准备保存, name:", name, "bio:", bio, "avatar 长度:", avatar?.length || 0);
 
     // 如果头像还是 base64（用户选择了新图片但还没上传），先上传到 Storage
     if (avatar && avatar.startsWith("data:")) {
@@ -150,7 +149,6 @@ export default function EditProfilePage() {
       if (uploaded) {
         url = uploaded;
         setAvatar(url);
-        console.log("[编辑资料] 头像上传成功, URL:", url);
       } else {
         url = profile.avatarUrl || "";
         setAvatar(url);
@@ -176,7 +174,6 @@ export default function EditProfilePage() {
       customStyleTags,
     };
 
-    console.log("[编辑资料] 调用 saveProfileSynced, avatarUrl:", updated.avatarUrl?.substring(0, 80));
 
       const saved = await saveProfileSynced(updated);
       setProfileState(saved);
@@ -196,7 +193,7 @@ export default function EditProfilePage() {
       console.log("[编辑资料] 保存完成");
       toast({ title: isProfilePending(saved.id) ? "资料已保存到本机，待云端同步" : "资料已保存", duration: 1500 });
     } catch (error: unknown) {
-      console.error("[编辑资料] 保存失败，完整错误:", error);
+      console.warn("[编辑资料] 保存未完成");
       toast({ title: "保存失败", description: errorMessage(error) || "请重试", variant: "destructive" });
     } finally {
       setSaving(false);

@@ -264,7 +264,7 @@ export async function getWeather(): Promise<{ current: WeatherResult; forecast: 
     geoNote = "定位失败，已显示默认城市天气";
   }
 
-  console.log("[天气请求] 开始请求天气数据，经纬度:", lat, ",", lon);
+  console.log("[天气请求] 开始请求天气数据");
 
   // 3. 即时兜底城市名 — 绝不阻塞
   const fallbackCity = guessCity(lat, lon);

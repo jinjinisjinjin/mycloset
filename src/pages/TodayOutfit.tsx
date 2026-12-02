@@ -219,7 +219,7 @@ export default function TodayOutfit() {
         if (cancelRef.cancelled) return;
 
         if (precise) {
-          console.log("[后台静默更新] ✅ 获取到精确城市名:", precise);
+          console.log("[后台静默更新] 已获取城市信息");
           weatherCityRef.current = precise;
           setWeather(prev => ({ ...prev, city: precise }));
           return; // 成功，停止所有后续重试
