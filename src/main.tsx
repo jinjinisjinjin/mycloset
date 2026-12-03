@@ -2,6 +2,10 @@ import { recoverInterruptedImport } from "./lib/recoveryJournal";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import { startDiagnosticCapture } from './lib/diagnostics';
+
+const stopDiagnostics = startDiagnosticCapture();
+if (import.meta.hot) import.meta.hot.dispose(stopDiagnostics);
 
 const root=createRoot(document.getElementById("root")!);
 async function start(){

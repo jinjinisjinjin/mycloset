@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { syncLocalToCloud } from "@/lib/storage";
 import { syncProfileOnLogin } from "@/lib/profileSync";
 import { isCloudSyncEnabled, syncScope } from "@/lib/syncPreference";
+import { recordDiagnostic } from '@/lib/diagnostics';
 
 export default function CloudSync() {
   const { user } = useAuth();
@@ -20,8 +21,12 @@ export default function CloudSync() {
       try {
         await syncConfiguration();
         await syncProfileOnLogin(syncScope());
-        if (!cancelled) await syncLocalToCloud(true);
+        if (!cancelled) {
+          const result = await syncLocalToCloud(true);
+          if (result.failed) recordDiagnostic('CLOUD_SYNC_PARTIAL');
+        }
       } catch (error: unknown) {
+        recordDiagnostic('CLOUD_SYNC_FAILED');
         console.warn("[云同步] 本机数据保留，等待重试", error);
       } finally {
         syncing = false;

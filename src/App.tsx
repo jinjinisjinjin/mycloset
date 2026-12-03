@@ -24,6 +24,7 @@ const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const WardrobeInsightsPage = lazy(() => import("@/pages/WardrobeInsightsPage"));
 const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
+const FeedbackPage = lazy(() => import("@/pages/FeedbackPage"));
 const DataProtectionPage = lazy(() => import("@/pages/DataProtectionPage"));
 const AccountSettingsPage = lazy(() => import("@/pages/AccountSettingsPage"));
 const SetPasswordPage = lazy(() => import("@/pages/SetPasswordPage"));
@@ -93,6 +94,7 @@ const AppContent = () => {
           <Route path="/profile/insights" element={<WardrobeInsightsPage />} />
           <Route path="/profile/edit" element={<EditProfilePage />} />
           <Route path="/profile/about" element={<AboutPage />} />
+          <Route path="/feedback" element={<FeedbackPage />} />
           <Route path="/settings/backup" element={<DataProtectionPage />} />
           <Route path="/settings" element={<AccountSettingsPage />} />
           <Route path="/set-password" element={<SetPasswordPage />} />

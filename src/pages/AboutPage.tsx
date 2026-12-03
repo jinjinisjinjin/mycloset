@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { APP_VERSION, FEEDBACK_EMAIL } from '@/lib/appInfo';
 
 export default function AboutPage() {
   const navigate = useNavigate();
@@ -27,7 +28,7 @@ export default function AboutPage() {
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">当前版本</span>
-          <span className="text-sm text-foreground float-right">v1.0</span>
+          <span className="text-sm text-foreground float-right">v{APP_VERSION}</span>
         </div>
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">开发者</span>
@@ -35,8 +36,11 @@ export default function AboutPage() {
         </div>
         <div className="px-4 py-3.5 border-b border-[#F0F0F0]">
           <span className="text-sm text-muted-foreground">反馈邮箱</span>
-          <span className="text-sm text-foreground float-right">what2wear@163.com</span>
+          <span className="text-sm text-foreground float-right">{FEEDBACK_EMAIL}</span>
         </div>
+        <button onClick={() => navigate('/feedback')} className="w-full px-4 py-3.5 border-b border-[#F0F0F0] flex items-center text-left">
+          <span className="text-sm text-muted-foreground flex-1">帮助与反馈</span><ChevronRight size={16} className="text-muted-foreground"/>
+        </button>
         <button
           onClick={() => navigate("/privacy")}
           className="w-full px-4 py-3.5 border-b border-[#F0F0F0] flex items-center hover:bg-neutral-50 transition-colors text-left"

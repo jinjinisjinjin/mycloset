@@ -1,5 +1,7 @@
 import { Component, ReactNode } from "react";
 import { releaseStaleScrollLock } from "@/lib/scrollLock";
+import { recordDiagnostic } from '@/lib/diagnostics';
+import { createDiagnosticReport, saveDiagnosticReport } from '@/lib/diagnosticReport';
 
 interface Props {
   children: ReactNode;
@@ -7,6 +9,8 @@ interface Props {
 
 interface State {
   hasError: boolean;
+  exporting?: boolean;
+  exportStatus?: string;
 }
 
 const MODULE_LOAD_ERROR = /Failed to fetch dynamically imported module|Importing a module script failed|Outdated Optimize Dep/i;
@@ -21,7 +25,10 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: unknown) {
-    console.error("ErrorBoundary caught:", error, info);
+    const code = MODULE_LOAD_ERROR.test(error.message) ? 'PAGE_LOAD_FAILED' : 'PAGE_RENDER_FAILED';
+    recordDiagnostic(code);
+    if (import.meta.env.DEV) console.error("ErrorBoundary caught:", error, info);
+    else console.error('页面显示异常', code);
     // 如果异常发生在模态框生命周期中，避免全局滚动锁永久残留。
     window.requestAnimationFrame(releaseStaleScrollLock);
 
@@ -42,6 +49,16 @@ export default class ErrorBoundary extends Component<Props, State> {
     // Reload the home route without clearing any account or wardrobe data.
     window.location.hash = "#/";
     window.location.reload();
+  };
+
+  handleExport = async () => {
+    if (this.state.exporting) return;
+    this.setState({ exporting: true, exportStatus: '' });
+    try {
+      const saved = await saveDiagnosticReport(createDiagnosticReport());
+      this.setState({ exportStatus: saved ? '排查信息已保存，可在反馈邮件中由你选择附带' : '已取消保存' });
+    } catch { this.setState({ exportStatus: '排查信息未能保存，请重试' }); }
+    finally { this.setState({ exporting: false }); }
   };
 
   render() {
@@ -67,6 +84,10 @@ export default class ErrorBoundary extends Component<Props, State> {
               返回首页
             </button>
           </div>
+          <button disabled={this.state.exporting} onClick={this.handleExport} className="mt-5 text-xs underline disabled:opacity-50">
+            {this.state.exporting ? '保存中…' : '导出排查信息'}
+          </button>
+          {this.state.exportStatus && <p role="status" className="mt-3 text-xs">{this.state.exportStatus}</p>}
         </div>
       );
     }

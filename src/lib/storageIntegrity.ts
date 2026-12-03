@@ -1,3 +1,4 @@
+import { recordDiagnostic } from './diagnostics';
 /** Invalid business data stays in place. Returning safe display defaults never grants
  * permission to overwrite it or upload an empty replacement to the cloud. */
 const damaged = new Map<string, string>();
@@ -22,7 +23,7 @@ export function readStored<T>(key: string, validate: (value: unknown) => boolean
     good.set(key, parsed);
     return parsed as T;
   } catch {
-    if (damaged.get(key) !== raw) { damaged.set(key, raw); changed(); }
+    if (damaged.get(key) !== raw) { damaged.set(key, raw); recordDiagnostic('STORAGE_DAMAGED'); changed(); }
     return JSON.parse(JSON.stringify(key === "sk_settings" ? fallback : good.get(key) ?? fallback)) as T;
   }
 }

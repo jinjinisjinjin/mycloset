@@ -2,7 +2,7 @@ import { getWardrobe, getOutfits } from "@/lib/storage";
 import { toast } from "@/hooks/use-toast";
 import CachedImage from "@/components/CachedImage";
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, LogOut, Lock, CloudOff, Settings } from "lucide-react";
+import { ChevronRight, Shirt, CalendarDays, MapPin, Heart, Palette, Info, Camera, Pencil, Check, X, LogOut, Lock, CloudOff, Settings, MessageCircle } from "lucide-react";
 
 // ── 默认兔子Q版头像 ──
 const RabbitAvatar = ({ size = 72 }: { size?: number }) => (
@@ -210,6 +210,7 @@ export default function ProfilePage() {
   const menuItems = [
     { icon: Pencil, label: "编辑资料", path: "/profile/edit" },
     { icon: Info, label: "关于我们", path: "/profile/about" },
+    { icon: MessageCircle, label: "帮助与反馈", path: "/feedback" },
     // 修改密码仅登录后可见（需要登录态 JWT 才能调用 set-password）
     ...(user ? [
       { icon: Lock, label: "修改密码", path: "/set-password" },

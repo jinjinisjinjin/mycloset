@@ -1,4 +1,5 @@
 import { mayWriteStorage, readStored, profileList } from "./storageIntegrity";
+import { recordDiagnostic } from './diagnostics';
 /** Storage pressure may evict downloaded model caches, never sole user photos,
  * avatars or unverified legacy image entries. Failed saves remain explicit. */
 
@@ -63,6 +64,7 @@ export function safeSetItem(key: string, value: string): boolean {
     return true;
   } catch (error: unknown) {
     if (isQuotaExceededError(error)) {
+      recordDiagnostic('STORAGE_FULL');
       // Attempt emergency cleanup
       emergencyCleanup();
       try {
@@ -80,6 +82,7 @@ export function safeSetItem(key: string, value: string): boolean {
       }
     }
     console.error(`[storageGuard] 浏览器存储写入失败: ${key}`, error);
+    recordDiagnostic('STORAGE_UNAVAILABLE');
     if (onQuotaToast) {
       onQuotaToast("浏览器存储当前不可用，本次更改未保存，请稍后重试。");
     }
