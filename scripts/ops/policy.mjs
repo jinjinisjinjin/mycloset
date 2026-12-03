@@ -10,7 +10,14 @@ export const SIGNALS = {
   SMS_CONFIGURATION: { label: '短信发送配置异常', action: '检查发信密钥、签名和模板配置。', grace: 1 },
   SMS_FAILURES: { label: '近期短信多次发送失败', action: '查看短信服务状态及投递结果。', grace: 1 },
   SMS_UNCERTAIN: { label: '存在结果尚未确认的短信投递', action: '核对服务商投递结果；费用保护名额仍计入。', grace: 1 },
+  CAPACITY_UNAVAILABLE: { label: '容量用量暂时无法完整核对', action: '检查容量统计接口、文件大小元数据和预警预算配置。', grace: 2 },
+  STORAGE_BUDGET: { label: '本App图片存储接近或达到预警预算', action: '核对整个组织的存储用量及其它项目，再决定优化图片或扩容；不要直接删除用户图片。', grace: 1 },
+  DATABASE_BUDGET: { label: '数据库接近或达到预警预算', action: '核对数据库用量并评估扩容；保留用户数据。', grace: 1 },
 };
+
+function validCapacity(value) {
+  return value&&Number.isSafeInteger(value.used)&&value.used>=0&&Number.isSafeInteger(value.budget)&&value.budget>0;
+}
 
 export function signalsFor(snapshot, now = Date.now()) {
   if (!snapshot || snapshot.schemaVersion !== 1 || !snapshot.checks
@@ -38,6 +45,14 @@ export function signalsFor(snapshot, now = Date.now()) {
     if (Number.isSafeInteger(sms.failedRecent) && sms.failedRecent >= 3) signals.push({ code: 'SMS_FAILURES', level: 'warning' });
     if (Number.isSafeInteger(sms.stalledRecent) && sms.stalledRecent > 0) signals.push({ code: 'SMS_UNCERTAIN', level: 'warning' });
   } else if (snapshot.checks.database) signals.push({ code: 'PROBE_UNAVAILABLE', level: 'critical' });
+  if(snapshot.capacityExpected===true){
+    const capacity=snapshot.capacity;
+    if(!validCapacity(capacity?.storage)||!validCapacity(capacity?.database))signals.push({code:'CAPACITY_UNAVAILABLE',level:'warning'});
+    for(const [key,code] of [['storage','STORAGE_BUDGET'],['database','DATABASE_BUDGET']]){
+      const value=capacity?.[key];
+      if(validCapacity(value)&&value.used/value.budget>=.8)signals.push({code,level:value.used>=value.budget?'critical':'warning'});
+    }
+  }
   return signals;
 }
 
@@ -64,6 +79,11 @@ export function observedSignals(snapshot, now = Date.now()) {
     if(sms.lastOutcome?.status==='sent')observed.push('SMS_BILLING_REJECTED','SMS_CONFIGURATION');
     if(sms.lastOutcome?.failureCode==='billing')observed.push('SMS_BILLING_REJECTED');
     if(sms.lastOutcome?.failureCode==='configuration')observed.push('SMS_CONFIGURATION');
+  }
+  if(snapshot.capacityExpected===true){
+    observed.push('CAPACITY_UNAVAILABLE');
+    if(validCapacity(snapshot.capacity?.storage))observed.push('STORAGE_BUDGET');
+    if(validCapacity(snapshot.capacity?.database))observed.push('DATABASE_BUDGET');
   }
   return observed;
 }
@@ -103,7 +123,7 @@ export function acknowledgeNotifications(state, notifications, now = Date.now())
 }
 
 export function notificationText(notifications, snapshot, now = Date.now()) {
-  const lines = ['穿什么呀 · 服务与短信监测', new Date(now).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}), ''];
+  const lines = ['穿什么呀 · 服务与用量监测', new Date(now).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}), ''];
   for (const event of notifications) {
     if (!Object.hasOwn(SIGNALS,event.code)) continue;
     lines.push(`${event.kind === 'recovery' ? '信号解除' : '需要关注'}：${SIGNALS[event.code].label}`);
@@ -113,6 +133,11 @@ export function notificationText(notifications, snapshot, now = Date.now()) {
     const value = snapshot?.sms?.[period];
     if (Number.isSafeInteger(value?.used) && value.used>=0 && Number.isSafeInteger(value?.limit) && value.limit>0) lines.push(`${label}应用短信名额：${value.used}/${value.limit}`);
   }
+  for(const [key,label] of [['storage','本项目文件存储'],['database','本项目数据库']]){
+    const value=snapshot?.capacity?.[key];
+    if(validCapacity(value))lines.push(`${label}：${(value.used/1048576).toFixed(1)} MiB / 预警预算 ${(value.budget/1048576).toFixed(0)} MiB`);
+  }
+  if(snapshot?.capacityExpected===true)lines.push('容量预算是本App的预警线，不是整组织的剩余额度或账单。月流量账期统计尚未接入，请在 Supabase 用量页核对。');
   lines.push('', '本邮件根据定期检查结果生成；实际计费余额请到阿里云控制台核对。');
   return lines.join('\n');
 }

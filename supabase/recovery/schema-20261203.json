@@ -949,6 +949,16 @@
       }
     },
     {
+      "name": "ops_capacity_snapshot",
+      "identity": "ops_capacity_snapshot()",
+      "definition": "CREATE OR REPLACE FUNCTION public.ops_capacity_snapshot()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n WITH files AS (\n  SELECT owner_id,CASE WHEN metadata->>'size' ~ '^[0-9]{1,15}$'\n   THEN (metadata->>'size')::bigint END AS bytes FROM storage.objects\n ), media AS (\n  SELECT owner_id,sum(bytes) AS bytes FROM files GROUP BY owner_id\n ), wardrobes AS (\n  SELECT u.id,count(c.id)::bigint AS clothes,coalesce(m.bytes,0) AS image_bytes FROM auth.users u\n  LEFT JOIN public.clothing_items c ON c.user_id::text=u.id::text\n  LEFT JOIN media m ON m.owner_id=u.id::text GROUP BY u.id,m.bytes\n )\n SELECT jsonb_build_object('schemaVersion',1,'observedAt',now(),\n  'databaseBytes',pg_database_size(current_database()),\n  'storageBytes',(SELECT coalesce(sum(bytes),0) FROM files),\n  'storedFiles',(SELECT count(*) FROM files),\n  'unmeasuredFiles',(SELECT count(*) FROM files WHERE bytes IS NULL),\n  'accounts',jsonb_build_object('count',(SELECT count(*) FROM wardrobes),\n   'maxClothes',(SELECT coalesce(max(clothes),0) FROM wardrobes),\n   'totalClothes',(SELECT coalesce(sum(clothes),0) FROM wardrobes),\n   'maxImageBytes',(SELECT coalesce(max(image_bytes),0) FROM wardrobes),\n   'unassignedClothes',(SELECT count(*) FROM public.clothing_items c\n     WHERE NOT EXISTS(SELECT 1 FROM auth.users u WHERE u.id::text=c.user_id::text))))\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
       "name": "ops_health_snapshot",
       "identity": "ops_health_snapshot()",
       "definition": "CREATE OR REPLACE FUNCTION public.ops_health_snapshot()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT jsonb_build_object(\n  'schemaVersion',1,'observedAt',now(),\n  'rowSecurityEnabled',(\n    SELECT count(*)=5 AND bool_and(c.relrowsecurity)\n    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace\n    WHERE n.nspname='public' AND c.relname IN ('clothing_items','outfits','favorites','profiles','account_configuration')\n  ),\n  'sms',jsonb_build_object(\n    'hour',jsonb_build_object('used',count(*) FILTER(WHERE created_at>now()-interval '1 hour'),'limit',10),\n    'day',jsonb_build_object('used',count(*) FILTER(WHERE created_at>now()-interval '24 hours'),'limit',30),\n    'failedRecent',count(*) FILTER(WHERE status='failed' AND created_at>now()-interval '15 minutes'),\n    'stalledRecent',count(*) FILTER(WHERE status='reserved' AND created_at<now()-interval '5 minutes' AND created_at>now()-interval '24 hours'),\n    'lastOutcome',(SELECT jsonb_build_object('status',status,'failureCode',failure_code,'at',created_at)\n      FROM public.sms_dispatches WHERE status IN ('sent','failed') ORDER BY created_at DESC,id DESC LIMIT 1)\n  )) FROM public.sms_dispatches;\n$function$\n",

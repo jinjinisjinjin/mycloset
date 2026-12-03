@@ -43,6 +43,8 @@ Do not copy these local network overrides to hosted runners.
 by that workflow in GitHub Actions encrypted secrets, not repository files.
 The workflow must exist on the default branch. Scheduled runs can be delayed by
 GitHub and do not provide an exact-time monitoring SLA.
+Public-repository schedules are automatically disabled after 60 days without
+repository activity. Re-enable the workflow on GitHub if that happens.
 
 The current repository is public. The workflow uses standard Ubuntu runners;
 check the repository's Actions and billing settings before enabling it. No paid
@@ -67,6 +69,31 @@ Rules:
 
 App allocation counters are not the Aliyun monetary balance. Actual low-balance
 notifications still depend on Aliyun's account message/contact settings.
+
+## Capacity checks
+
+Deploy `20261203020000_capacity_metrics.sql` and the updated `ops-health` function.
+Set server-only `OPS_STORAGE_BUDGET_BYTES` and `OPS_DATABASE_BUDGET_BYTES` to positive
+byte budgets. The current early-test allocation is 512 MiB for this project's
+files and 500 MiB for its database. These thresholds send warnings; they do not
+block users, modify provider quotas, delete files or upgrade a plan.
+Storage sums all buckets in this project, not only currently referenced garments.
+Other projects in the organization share provider allowances but are not included
+in this project's live totals. Confirm the organization dashboard before expanding.
+Live bytes are not the provider's storage GB-hours billing-period average.
+
+Warn at 80% of each budget and escalate at 100%. Missing statistics, unknown file
+sizes or missing budget configuration remain unavailable and cannot clear an
+existing capacity alarm. The private endpoint reports only aggregate account
+counts/maxima, never account IDs or clothing/photo contents. Rows that cannot be
+matched to a current Auth UID are counted separately; no ownership is guessed.
+
+Billing-period egress is explicitly `not_connected`. The existing service role
+cannot read the platform dashboard's organization billing API. Do not upload a
+broad personal/dashboard credential to work around this or infer monthly egress
+from stored bytes. Use the Supabase organization Usage page until a supported,
+appropriately scoped billing feed is connected. Automatic egress alerts are not
+claimed by this implementation.
 
 ## Isolated database recovery
 

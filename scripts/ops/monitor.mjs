@@ -36,7 +36,7 @@ export async function runMonitor({previous={},snapshot,notify,dryRun=false,now=D
   const signals=signalsFor(snapshot,now),plan=planNotifications(previous,signals,now,6*3600000,observedSignals(snapshot,now));
   let state=plan.state,mailAccepted=false;
   if(plan.notifications.length&&!dryRun){
-    mailAccepted=await notify('穿什么呀 · '+(plan.notifications.some(n=>n.kind==='alert')?'服务或短信提醒':'监测信号解除'),notificationText(plan.notifications,snapshot,now));
+    mailAccepted=await notify('穿什么呀 · '+(plan.notifications.some(n=>n.kind==='alert')?'服务与用量提醒':'监测信号解除'),notificationText(plan.notifications,snapshot,now));
     if(mailAccepted)state=acknowledgeNotifications(state,plan.notifications,now);
   }
   return {state,signals:signals.map(s=>s.code),notifications:plan.notifications,mailAccepted};

@@ -65,3 +65,21 @@ it('does not treat malformed or stale monitoring data as healthy',()=>{
  const stale={...healthy(),observedAt:new Date(now-3600000).toISOString()};
  expect(signalsFor(stale,now)).toEqual([{code:'PROBE_UNAVAILABLE',level:'critical'}]);
 });
+
+it('warns at capacity budgets, escalates at the limit and uses only measured safe values',async()=>{
+ const snapshot={...healthy(),capacityExpected:true,capacity:{storage:{used:800,budget:1000},database:{used:1000,budget:1000},owner:'never-mail-owner'}};
+ const notify=vi.fn(async()=>true);const r=await runMonitor({previous:{},snapshot,notify,now});
+ expect(r.signals).toEqual(['STORAGE_BUDGET','DATABASE_BUDGET']);
+ expect(r.notifications.map(n=>n.level)).toEqual(['warning','critical']);
+ const mail=notificationText(r.notifications,snapshot,now);expect(mail).not.toContain('never-mail-owner');expect(mail).toContain('预警预算');expect(mail).toContain('月流量账期统计尚未接入');
+});
+it('preserves previous capacity incidents when statistics disappear and retries capacity-check warnings',async()=>{
+ const snapshot={...healthy(),capacityExpected:true,capacity:{storage:{used:1000,budget:1000},database:{used:1,budget:1000}}};
+ const notify=vi.fn(async()=>true);let r=await runMonitor({previous:{},snapshot,notify,now});
+ const unavailable={...healthy(),capacityExpected:true,capacity:null};
+ r=await runMonitor({previous:r.state,snapshot:unavailable,notify,now:now+60000});expect(r.notifications).toEqual([]);
+ expect(r.state.incidents.STORAGE_BUDGET.active).toBe(true);
+ r=await runMonitor({previous:r.state,snapshot:unavailable,notify,now:now+120000});expect(r.notifications).toEqual([{code:'CAPACITY_UNAVAILABLE',level:'warning',kind:'alert'}]);
+ r=await runMonitor({previous:r.state,snapshot:{...snapshot,capacity:{...snapshot.capacity,storage:{used:100,budget:1000}}},notify,now:now+180000});
+ expect(r.notifications.map(n=>n.code).sort()).toEqual(['CAPACITY_UNAVAILABLE','STORAGE_BUDGET']);expect(r.notifications.every(n=>n.kind==='recovery')).toBe(true);
+});
