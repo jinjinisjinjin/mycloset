@@ -1,0 +1,56 @@
+name: Operations monitor
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_email:
+        description: Send one alert-channel test email
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: closet-operations-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: vars.CLOSET_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ops-state/monitor.json
+          key: closet-ops-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: closet-ops-
+      - name: Check services and SMS capacity
+        env:
+          OPS_MONITOR_URL: ${{ secrets.OPS_MONITOR_URL }}
+          OPS_MONITOR_TOKEN: ${{ secrets.OPS_MONITOR_TOKEN }}
+          OPS_SMTP_HOST: ${{ secrets.OPS_SMTP_HOST }}
+          OPS_SMTP_PORT: ${{ secrets.OPS_SMTP_PORT }}
+          OPS_SMTP_USER: ${{ secrets.OPS_SMTP_USER }}
+          OPS_SMTP_PASSWORD: ${{ secrets.OPS_SMTP_PASSWORD }}
+          OPS_SMTP_FROM: ${{ secrets.OPS_SMTP_FROM }}
+          OPS_ALERT_TO: ${{ secrets.OPS_ALERT_TO }}
+          SEND_TEST_EMAIL: ${{ inputs.test_email }}
+        run: |
+          if [ "$SEND_TEST_EMAIL" = "true" ]; then
+            node scripts/ops/monitor.mjs --test-email
+          else
+            node scripts/ops/monitor.mjs
+          fi
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: always()
+        with:
+          path: .ops-state/monitor.json
+          key: closet-ops-${{ github.run_id }}-${{ github.run_attempt }}

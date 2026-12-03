@@ -1,0 +1,983 @@
+{
+  "enums": [
+    {
+      "name": "clothing_category",
+      "values": [
+        "上衣",
+        "下装",
+        "外套",
+        "鞋",
+        "配饰"
+      ]
+    },
+    {
+      "name": "clothing_sub_category",
+      "values": [
+        "T恤",
+        "衬衫",
+        "背心",
+        "毛衣",
+        "卫衣",
+        "针织衫",
+        "打底衫",
+        "马甲",
+        "Polo衫",
+        "牛仔裤",
+        "休闲裤",
+        "运动裤",
+        "短裤",
+        "阔腿裤",
+        "西裤",
+        "紧身裤",
+        "工装裤",
+        "短裙",
+        "半身裙",
+        "长裙",
+        "连衣裙",
+        "百褶裙",
+        "A字裙",
+        "羽绒服",
+        "大衣",
+        "风衣",
+        "夹克",
+        "棉服",
+        "西装",
+        "皮衣",
+        "冲锋衣",
+        "防晒衣",
+        "开衫",
+        "运动鞋",
+        "休闲鞋",
+        "高跟鞋",
+        "平底鞋",
+        "凉鞋",
+        "拖鞋",
+        "皮鞋",
+        "短靴",
+        "长靴",
+        "帆布鞋",
+        "板鞋",
+        "包包",
+        "帽子",
+        "围巾",
+        "丝巾",
+        "手套",
+        "腰带",
+        "耳饰",
+        "发饰",
+        "墨镜",
+        "手表"
+      ]
+    },
+    {
+      "name": "clothing_color",
+      "values": [
+        "黑色",
+        "白色",
+        "灰色",
+        "米色",
+        "棕色",
+        "卡其色",
+        "红色",
+        "粉色",
+        "橙色",
+        "黄色",
+        "绿色",
+        "蓝色",
+        "紫色",
+        "藏青色",
+        "酒红色",
+        "军绿色",
+        "驼色",
+        "花色",
+        "条纹",
+        "格纹"
+      ]
+    },
+    {
+      "name": "clothing_style",
+      "values": [
+        "休闲",
+        "通勤",
+        "运动",
+        "极简",
+        "甜酷",
+        "韩系",
+        "日系",
+        "街头",
+        "复古",
+        "优雅"
+      ]
+    },
+    {
+      "name": "clothing_material",
+      "values": [
+        "棉",
+        "牛仔",
+        "针织",
+        "羽绒",
+        "西装料",
+        "雪纺",
+        "丝绸",
+        "皮革",
+        "麻",
+        "涤纶",
+        "羊毛",
+        "灯芯绒",
+        "尼龙"
+      ]
+    },
+    {
+      "name": "clothing_season",
+      "values": [
+        "春夏",
+        "秋冬",
+        "四季皆宜"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "rls": true,
+      "name": "account_configuration",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "lists",
+          "type": "jsonb",
+          "default": "'{}'::jsonb",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notNull": true
+        }
+      ],
+      "policies": [
+        {
+          "name": "account_configuration_owner",
+          "check": "((user_id = auth.uid()) AND is_current_session_active())",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((user_id = auth.uid()) AND is_current_session_active())",
+          "command": "ALL"
+        }
+      ],
+      "privileges": {
+        "anon": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "account_configuration_pkey",
+          "definition": "PRIMARY KEY (user_id)"
+        },
+        {
+          "name": "account_configuration_user_id_fkey",
+          "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "auth_request_limits",
+      "columns": [
+        {
+          "name": "bucket",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notNull": true
+        },
+        {
+          "name": "requests",
+          "type": "integer",
+          "default": "1",
+          "notNull": true
+        }
+      ],
+      "policies": [],
+      "privileges": {
+        "anon": {
+          "delete": false,
+          "insert": false,
+          "select": false,
+          "update": false
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": false,
+          "insert": false,
+          "select": false,
+          "update": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "auth_request_limits_pkey",
+          "definition": "PRIMARY KEY (bucket)"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "clothing_items",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "notNull": true
+        },
+        {
+          "name": "local_id",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "image_url",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "rendered_3d_url",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "category",
+          "type": "clothing_category",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "sub_category",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "color",
+          "type": "text",
+          "default": "'黑色'::clothing_color",
+          "notNull": true
+        },
+        {
+          "name": "style",
+          "type": "text",
+          "default": "'休闲'::clothing_style",
+          "notNull": true
+        },
+        {
+          "name": "material",
+          "type": "text",
+          "default": "'棉'::clothing_material",
+          "notNull": true
+        },
+        {
+          "name": "thickness",
+          "type": "integer",
+          "default": "3",
+          "notNull": true
+        },
+        {
+          "name": "season",
+          "type": "clothing_season",
+          "default": "'四季皆宜'::clothing_season",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "price",
+          "type": "numeric",
+          "default": "0",
+          "notNull": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "data",
+          "type": "jsonb",
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "policies": [
+        {
+          "name": "clothing_items_owner_all",
+          "check": "((user_id = (auth.uid())::text) AND (current_account_profile_ids() IS NOT NULL))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((user_id = (auth.uid())::text) AND (current_account_profile_ids() IS NOT NULL))",
+          "command": "ALL"
+        }
+      ],
+      "privileges": {
+        "anon": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "clothing_items_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "clothing_items_thickness_check",
+          "definition": "CHECK (((thickness >= 1) AND (thickness <= 5)))"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "favorites",
+      "columns": [
+        {
+          "name": "date",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "items",
+          "type": "jsonb",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "scene",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "season",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "thumbnail",
+          "type": "text",
+          "default": "''::text",
+          "notNull": false
+        },
+        {
+          "name": "favoritedAt",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        }
+      ],
+      "policies": [
+        {
+          "name": "favorites_owner_all",
+          "check": "((user_id = auth.uid()) AND (current_account_profile_ids() IS NOT NULL))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((user_id = auth.uid()) AND (current_account_profile_ids() IS NOT NULL))",
+          "command": "ALL"
+        }
+      ],
+      "privileges": {
+        "anon": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "favorites_pkey",
+          "definition": "PRIMARY KEY (user_id, \"favoritedAt\")"
+        },
+        {
+          "name": "favorites_user_id_fkey",
+          "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "outfits",
+      "columns": [
+        {
+          "name": "date",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "items",
+          "type": "jsonb",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "weather",
+          "type": "jsonb",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "scene",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "season",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "style",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "avatar_url",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "thumbnail",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "policies": [
+        {
+          "name": "outfits_owner_all",
+          "check": "((user_id = auth.uid()) AND (current_account_profile_ids() IS NOT NULL))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((user_id = auth.uid()) AND (current_account_profile_ids() IS NOT NULL))",
+          "command": "ALL"
+        }
+      ],
+      "privileges": {
+        "anon": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "outfits_pkey",
+          "definition": "PRIMARY KEY (date, user_id)"
+        },
+        {
+          "name": "outfits_user_id_fkey",
+          "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "profiles",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "default": "'小衣橱'::text",
+          "notNull": false
+        },
+        {
+          "name": "bio",
+          "type": "text",
+          "default": "'每一件衣服都值得记录'::text",
+          "notNull": false
+        },
+        {
+          "name": "avatar_url",
+          "type": "text",
+          "default": "''::text",
+          "notNull": false
+        },
+        {
+          "name": "gender",
+          "type": "text",
+          "default": "''::text",
+          "notNull": false
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "default": "170",
+          "notNull": false
+        },
+        {
+          "name": "weight",
+          "type": "integer",
+          "default": "60",
+          "notNull": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp without time zone",
+          "default": "now()",
+          "notNull": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp without time zone",
+          "default": "now()",
+          "notNull": false
+        },
+        {
+          "name": "body_type",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "shoulder",
+          "type": "integer",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "bust",
+          "type": "integer",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "waist",
+          "type": "integer",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "hip",
+          "type": "integer",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "style_tags",
+          "type": "text[]",
+          "default": "'{}'::text[]",
+          "notNull": false
+        },
+        {
+          "name": "custom_style_tags",
+          "type": "text[]",
+          "default": "'{}'::text[]",
+          "notNull": false
+        },
+        {
+          "name": "custom_scenes",
+          "type": "text[]",
+          "default": "'{}'::text[]",
+          "notNull": false
+        },
+        {
+          "name": "color_tags",
+          "type": "text[]",
+          "default": "'{}'::text[]",
+          "notNull": true
+        },
+        {
+          "name": "hips",
+          "type": "numeric",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "photo_url",
+          "type": "text",
+          "default": "''::text",
+          "notNull": false
+        },
+        {
+          "name": "digital_avatar_url",
+          "type": "text",
+          "default": "''::text",
+          "notNull": false
+        }
+      ],
+      "policies": [
+        {
+          "name": "profiles_owner_all",
+          "check": "(user_id = ANY (( SELECT current_account_profile_ids() AS current_account_profile_ids)::text[]))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(user_id = ANY (( SELECT current_account_profile_ids() AS current_account_profile_ids)::text[]))",
+          "command": "ALL"
+        }
+      ],
+      "privileges": {
+        "anon": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "profiles_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "profiles_user_id_key",
+          "definition": "UNIQUE (user_id)"
+        }
+      ]
+    },
+    {
+      "rls": true,
+      "name": "sms_dispatches",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "default": "gen_random_uuid()",
+          "notNull": true
+        },
+        {
+          "name": "phone",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "code_hash",
+          "type": "text",
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "default": "now()",
+          "notNull": true
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "default": "(now() + '00:15:00'::interval)",
+          "notNull": true
+        },
+        {
+          "name": "attempts",
+          "type": "integer",
+          "default": "0",
+          "notNull": true
+        },
+        {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "default": "'reserved'::text",
+          "notNull": true
+        },
+        {
+          "name": "failure_code",
+          "type": "text",
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "policies": [],
+      "privileges": {
+        "anon": {
+          "delete": false,
+          "insert": false,
+          "select": false,
+          "update": false
+        },
+        "service_role": {
+          "delete": true,
+          "insert": true,
+          "select": true,
+          "update": true
+        },
+        "authenticated": {
+          "delete": false,
+          "insert": false,
+          "select": false,
+          "update": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "sms_dispatches_failure_code_check",
+          "definition": "CHECK (((failure_code IS NULL) OR (failure_code = ANY (ARRAY['billing'::text, 'configuration'::text, 'provider'::text, 'delivery_unknown'::text]))))"
+        },
+        {
+          "name": "sms_dispatches_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "sms_dispatches_status_check",
+          "definition": "CHECK ((status = ANY (ARRAY['reserved'::text, 'sent'::text, 'failed'::text])))"
+        }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "name": "account_owned_media_paths",
+      "identity": "account_owned_media_paths(uuid,text[])",
+      "definition": "CREATE OR REPLACE FUNCTION public.account_owned_media_paths(account_id uuid, candidate_paths text[])\n RETURNS TABLE(name text, owned boolean)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT o.name,coalesce(o.owner_id=account_id::text,false)\n FROM storage.objects o WHERE o.bucket_id='clothing-images' AND o.name=ANY(candidate_paths);\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "can_access_clothing_image",
+      "identity": "can_access_clothing_image(text,text)",
+      "definition": "CREATE OR REPLACE FUNCTION public.can_access_clothing_image(object_name text, object_owner text)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT public.is_current_session_active() AND object_owner=auth.uid()::text;\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "check_auth_request_limit",
+      "identity": "check_auth_request_limit(text,integer,integer)",
+      "definition": "CREATE OR REPLACE FUNCTION public.check_auth_request_limit(bucket_key text, max_requests integer, window_seconds integer)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE n integer;\nBEGIN\n IF length(bucket_key)>200 OR max_requests<1 OR window_seconds<1 THEN RETURN false; END IF;\n INSERT INTO public.auth_request_limits AS l(bucket,requests) VALUES(bucket_key,1)\n ON CONFLICT(bucket) DO UPDATE SET\n requests=CASE WHEN l.started_at<now()-make_interval(secs=>window_seconds) THEN 1 ELSE l.requests+1 END,\n started_at=CASE WHEN l.started_at<now()-make_interval(secs=>window_seconds) THEN now() ELSE l.started_at END\n RETURNING requests INTO n;\n RETURN n<=max_requests;\nEND $function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "consume_sms_challenge",
+      "identity": "consume_sms_challenge(text,text)",
+      "definition": "CREATE OR REPLACE FUNCTION public.consume_sms_challenge(target_phone text, target_hash text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE r public.sms_dispatches;\nBEGIN\n SELECT * INTO r FROM public.sms_dispatches WHERE phone=target_phone ORDER BY created_at DESC LIMIT 1 FOR UPDATE;\n IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'error','请先获取验证码'); END IF;\n IF r.status<>'sent' OR r.expires_at<=now() OR r.consumed_at IS NOT NULL THEN\n  RETURN jsonb_build_object('ok',false,'error','验证码已失效，请重新获取');\n END IF;\n IF r.attempts>=5 THEN RETURN jsonb_build_object('ok',false,'error','验证码错误次数已达上限，请重新获取'); END IF;\n IF r.code_hash<>target_hash THEN\n  UPDATE public.sms_dispatches SET attempts=attempts+1 WHERE id=r.id;\n  IF r.attempts>=4 THEN\n   -- Invalidate the native challenge too, so callers cannot bypass the wrapper\n   -- by switching to GoTrue's public verification endpoint after five failures.\n   -- An old challenge finishing its fifth failure must not revoke a newer\n   -- resend that committed while this request waited for the user-row lock.\n   WITH invalidated AS (\n    UPDATE auth.users SET confirmation_token='' WHERE phone=ltrim(target_phone,'+')\n     AND confirmation_sent_at<=r.created_at+interval '2 seconds' RETURNING id\n   ) DELETE FROM auth.one_time_tokens WHERE token_type='confirmation_token' AND user_id IN(SELECT id FROM invalidated);\n  END IF;\n  RETURN jsonb_build_object('ok',false,'error',CASE WHEN r.attempts>=4 THEN '验证码错误次数已达上限，请重新获取' ELSE '验证码错误' END);\n END IF;\n UPDATE public.sms_dispatches SET consumed_at=now() WHERE id=r.id;\n RETURN jsonb_build_object('ok',true);\nEND $function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "current_account_profile_ids",
+      "identity": "current_account_profile_ids()",
+      "definition": "CREATE OR REPLACE FUNCTION public.current_account_profile_ids()\n RETURNS text[]\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT ARRAY[u.id::text] || CASE WHEN u.phone IS NULL OR u.phone='' THEN ARRAY[]::text[]\n ELSE ARRAY[u.phone,'+'||ltrim(u.phone,'+'),right(u.phone,11)] END\n FROM auth.users u WHERE u.id=auth.uid() AND public.is_current_session_active();\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "is_account_session_active",
+      "identity": "is_account_session_active(uuid,uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION public.is_account_session_active(session_id uuid, account_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT EXISTS(SELECT 1 FROM auth.sessions s JOIN auth.users u ON u.id=s.user_id\n WHERE s.id=session_id AND s.user_id=account_id\n AND (s.not_after IS NULL OR s.not_after>now()) AND s.created_at>now()-interval '90 days'\n AND (u.banned_until IS NULL OR u.banned_until<now()));\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "is_current_session_active",
+      "identity": "is_current_session_active()",
+      "definition": "CREATE OR REPLACE FUNCTION public.is_current_session_active()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT public.is_account_session_active(nullif(auth.jwt()->>'session_id','')::uuid,auth.uid());\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "merge_account_configuration",
+      "identity": "merge_account_configuration(jsonb,uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION public.merge_account_configuration(changes jsonb, expected_account_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE current_lists jsonb; entry record; merged jsonb; desired jsonb; baseline jsonb;\nBEGIN\n IF expected_account_id IS DISTINCT FROM auth.uid() OR NOT public.is_current_session_active() THEN\n  RAISE EXCEPTION 'account session mismatch' USING ERRCODE='42501';\n END IF;\n IF jsonb_typeof(changes)<>'object' OR octet_length(changes::text)>100000 THEN RAISE EXCEPTION 'invalid settings'; END IF;\n INSERT INTO public.account_configuration(user_id) VALUES(auth.uid()) ON CONFLICT DO NOTHING;\n SELECT lists INTO current_lists FROM public.account_configuration WHERE user_id=auth.uid() FOR UPDATE;\n FOR entry IN SELECT * FROM jsonb_each(changes) LOOP\n  IF entry.key NOT IN ('categories','materials','scenes','styles','deletedCategories') THEN RAISE EXCEPTION 'invalid setting'; END IF;\n  desired:=entry.value->'value'; baseline:=entry.value->'base';\n  IF jsonb_typeof(desired)<>'array' OR jsonb_typeof(baseline)<>'array' OR jsonb_array_length(desired)>200 OR jsonb_array_length(baseline)>200 THEN RAISE EXCEPTION 'invalid list'; END IF;\n  IF EXISTS(SELECT 1 FROM jsonb_array_elements(desired||baseline) x WHERE jsonb_typeof(x)<>'string' OR length(x#>>'{}')>100) THEN RAISE EXCEPTION 'invalid entry'; END IF;\n  -- Current remote values, minus explicit local removals, plus local additions.\n  SELECT coalesce(jsonb_agg(v ORDER BY v),'[]') INTO merged FROM (\n   SELECT DISTINCT v FROM (\n    SELECT value AS v FROM jsonb_array_elements(coalesce(current_lists->entry.key,'[]'))\n     WHERE NOT (baseline @> jsonb_build_array(value) AND NOT desired @> jsonb_build_array(value))\n    UNION SELECT value FROM jsonb_array_elements(desired)\n     WHERE NOT baseline @> jsonb_build_array(value)\n   ) values_to_keep\n  ) unique_values;\n  current_lists:=jsonb_set(current_lists,ARRAY[entry.key],merged,true);\n END LOOP;\n UPDATE public.account_configuration SET lists=current_lists,updated_at=now() WHERE user_id=auth.uid();\n RETURN current_lists;\nEND $function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "ops_health_snapshot",
+      "identity": "ops_health_snapshot()",
+      "definition": "CREATE OR REPLACE FUNCTION public.ops_health_snapshot()\n RETURNS jsonb\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n SELECT jsonb_build_object(\n  'schemaVersion',1,'observedAt',now(),\n  'rowSecurityEnabled',(\n    SELECT count(*)=5 AND bool_and(c.relrowsecurity)\n    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace\n    WHERE n.nspname='public' AND c.relname IN ('clothing_items','outfits','favorites','profiles','account_configuration')\n  ),\n  'sms',jsonb_build_object(\n    'hour',jsonb_build_object('used',count(*) FILTER(WHERE created_at>now()-interval '1 hour'),'limit',10),\n    'day',jsonb_build_object('used',count(*) FILTER(WHERE created_at>now()-interval '24 hours'),'limit',30),\n    'failedRecent',count(*) FILTER(WHERE status='failed' AND created_at>now()-interval '15 minutes'),\n    'stalledRecent',count(*) FILTER(WHERE status='reserved' AND created_at<now()-interval '5 minutes' AND created_at>now()-interval '24 hours'),\n    'lastOutcome',(SELECT jsonb_build_object('status',status,'failureCode',failure_code,'at',created_at)\n      FROM public.sms_dispatches WHERE status IN ('sent','failed') ORDER BY created_at DESC,id DESC LIMIT 1)\n  )) FROM public.sms_dispatches;\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "reserve_sms_dispatch",
+      "identity": "reserve_sms_dispatch(text,text)",
+      "definition": "CREATE OR REPLACE FUNCTION public.reserve_sms_dispatch(target_phone text, target_hash text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE rid uuid;\nBEGIN\n IF target_phone !~ '^\\+861[3-9][0-9]{9}$' OR target_hash !~ '^[a-f0-9]{64}$' THEN\n  RETURN jsonb_build_object('ok',false,'error','手机号格式不正确');\n END IF;\n PERFORM pg_advisory_xact_lock(hashtextextended('closet-sms-budget',0));\n -- Keep potential charges on failed/ambiguous sends in the budget as well.\n IF EXISTS(SELECT 1 FROM public.sms_dispatches WHERE phone=target_phone AND created_at>now()-interval '60 seconds') THEN\n  RETURN jsonb_build_object('ok',false,'error','请等待60秒后重新获取验证码');\n END IF;\n IF (SELECT count(*) FROM public.sms_dispatches WHERE phone=target_phone AND created_at>now()-interval '24 hours')>=5 THEN\n  RETURN jsonb_build_object('ok',false,'error','此号码今日验证码次数已达上限，请使用密码登录');\n END IF;\n IF (SELECT count(*) FROM public.sms_dispatches WHERE created_at>now()-interval '1 hour')>=10\n OR (SELECT count(*) FROM public.sms_dispatches WHERE created_at>now()-interval '24 hours')>=30 THEN\n  RETURN jsonb_build_object('ok',false,'error','短信服务今日或当前时段名额已用完，请稍后重试或使用密码登录');\n END IF;\n INSERT INTO public.sms_dispatches(phone,code_hash) VALUES(target_phone,target_hash) RETURNING id INTO rid;\n DELETE FROM public.sms_dispatches WHERE created_at<now()-interval '7 days';\n DELETE FROM public.auth_request_limits WHERE started_at<now()-interval '2 days';\n RETURN jsonb_build_object('ok',true,'id',rid);\nEND $function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      }
+    },
+    {
+      "name": "save_account_records",
+      "identity": "save_account_records(text,jsonb,text[],uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION public.save_account_records(record_kind text, records jsonb, deleted_dates text[], expected_account_id uuid)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE\n  account_id uuid := auth.uid();\nBEGIN\n  IF account_id IS NULL OR account_id <> expected_account_id OR expected_account_id IS NULL OR public.current_account_profile_ids() IS NULL THEN\n    RAISE EXCEPTION 'Active account required' USING ERRCODE = '42501';\n  END IF;\n  IF record_kind NOT IN ('outfits', 'favorites') OR jsonb_typeof(records) <> 'array' THEN\n    RAISE EXCEPTION 'Invalid record type';\n  END IF;\n  PERFORM pg_advisory_xact_lock(hashtextextended(account_id::text || record_kind, 0));\n  IF record_kind = 'outfits' THEN\n    DELETE FROM public.outfits WHERE user_id = account_id AND date = ANY(deleted_dates);\n    INSERT INTO public.outfits (date, user_id, items, weather, scene, season, style, avatar_url, thumbnail)\n      SELECT x.date, account_id, x.items, x.weather, x.scene, x.season, x.style, x.\"avatarUrl\", x.thumbnail\n      FROM jsonb_to_recordset(records) AS x(\n        date text, items jsonb, weather jsonb, scene text, season text, style text, \"avatarUrl\" text, thumbnail text\n      )\n    ON CONFLICT (date, user_id) DO UPDATE SET\n      items = EXCLUDED.items, weather = EXCLUDED.weather, scene = EXCLUDED.scene,\n      season = EXCLUDED.season, style = EXCLUDED.style, avatar_url = EXCLUDED.avatar_url,\n      thumbnail = EXCLUDED.thumbnail;\n  ELSE\n    -- New clients send favorite save-time keys. Date keys from older queued\n    -- deletions remain supported; the old client only supported one per date.\n    DELETE FROM public.favorites WHERE user_id = account_id\n      AND (\"favoritedAt\" = ANY(deleted_dates) OR date = ANY(deleted_dates));\n    INSERT INTO public.favorites (date, user_id, items, scene, season, thumbnail, \"favoritedAt\")\n      SELECT x.date, account_id, x.items, x.scene, x.season, x.thumbnail,\n        COALESCE(NULLIF(x.\"favoritedAt\", ''), x.date || 'T00:00:00.000Z')\n      FROM jsonb_to_recordset(records) AS x(\n        date text, items jsonb, scene text, season text, thumbnail text, \"favoritedAt\" text\n      )\n    ON CONFLICT (user_id, \"favoritedAt\") DO UPDATE SET\n      date = EXCLUDED.date, items = EXCLUDED.items, scene = EXCLUDED.scene,\n      season = EXCLUDED.season, thumbnail = EXCLUDED.thumbnail;\n  END IF;\nEND;\n$function$\n",
+      "privileges": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": true
+      }
+    }
+  ],
+  "engineVersion": "17.6"
+}

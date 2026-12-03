@@ -29,4 +29,5 @@ it('records acceptance only after the provider succeeds',async()=>{
 });
 it('does not expose provider billing or request details to users',async()=>{
  const r=await invoke('isv.AMOUNT_NOT_ENOUGH');const b=await r.response.text();expect(b).not.toContain('AMOUNT_NOT_ENOUGH');expect(b).not.toContain('private');expect(b).toContain('密码登录');
+ expect(r.update).toHaveBeenCalledWith(expect.objectContaining({failure_code:'billing'}),'id','reservation');
 });

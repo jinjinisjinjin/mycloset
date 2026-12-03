@@ -43,7 +43,7 @@ async function signAliyun(
 async function sendAliyunSms(
   phoneE164: string,
   code: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; failureCode?: 'billing'|'configuration'|'provider'|'delivery_unknown' }> {
   // 阿里云短信配置（base64 编码存 secrets，避开中文编码问题）
   const decodeB64 = (b64: string | undefined): string | undefined => {
     if (!b64) return undefined;
@@ -57,7 +57,7 @@ async function sendAliyunSms(
   const signName = decodeB64(Deno.env.get("ALIYUN_SIGN_NAME_B64")!);
   const templateCode = decodeB64(Deno.env.get("ALIYUN_TEMPLATE_B64")!);
   if (!accessKeyId || !accessKeySecret || !signName || !templateCode) {
-    return { ok: false, error: "阿里云短信未配置（缺少 AccessKey/签名/模板）" };
+    return { ok: false, error: "阿里云短信未配置（缺少 AccessKey/签名/模板）",failureCode:'configuration' };
   }
   // 阿里云国内短信 PhoneNumbers 传 11 位即可
   const phoneNumber = phoneE164.replace(/^\+86/, "");
@@ -97,12 +97,12 @@ async function sendAliyunSms(
         : data.Code === "isv.BUSINESS_LIMIT_CONTROL"
           ? "验证码请求过于频繁，请稍后再试"
           : "短信服务暂不可用，请稍后重试，或使用密码登录";
-      return { ok: false, error };
+      return { ok: false, error, failureCode:data.Code==='isv.AMOUNT_NOT_ENOUGH'?'billing':'provider' };
     }
     return { ok: true };
   } catch (e) {
     console.warn("sms_provider_unavailable");
-    return { ok: false, error: "短信网关请求异常，请稍后重试" };
+    return { ok: false, error: "短信网关请求异常，请稍后重试", failureCode:'delivery_unknown' };
   } finally {
     clearTimeout(timer);
   }
@@ -126,7 +126,7 @@ Deno.serve(async (req: Request) => {
   const {data:reserved,error}=await db.rpc("reserve_sms_dispatch",{target_phone:phone,target_hash:await sha256Hex(event.sms.otp)});
   if(error||!reserved?.ok) return json({error:{http_code:429,message:reserved?.error||"短信服务暂不可用，请稍后重试"}},429);
   const sent=await sendAliyunSms(phone,event.sms.otp);
-  const {error:saveError}=await db.from("sms_dispatches").update({status:sent.ok?"sent":"failed",...(!sent.ok?{expires_at:new Date().toISOString()}:{})}).eq("id",reserved.id);
+  const {error:saveError}=await db.from("sms_dispatches").update({status:sent.ok?"sent":"failed",...(!sent.ok?{expires_at:new Date().toISOString(),failure_code:sent.failureCode||'provider'}:{})}).eq("id",reserved.id);
   if(!sent.ok||saveError) return json({error:{http_code:503,message:sent.error||"短信服务暂不可用，请重新获取"}},503);
   return json({});
 });

@@ -5,6 +5,8 @@ HANDOFF_2026-12-01.md
 
 # Local secrets (never commit)
 .env
+.env.ops.local
+.ops-state/
 
 # Dependencies / build output
 node_modules/

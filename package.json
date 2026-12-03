@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify:recovery": "node scripts/ops/recovery-drill.mjs",
+    "ops:check": "node --env-file=.env.ops.local scripts/ops/monitor.mjs --dry-run",
     "postinstall": "node scripts/patch-capacitor-systembars.mjs"
   },
   "dependencies": {
@@ -78,6 +80,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@eslint/js": "^9.32.0",
     "@tailwindcss/typography": "^0.5.16",
     "@testing-library/jest-dom": "^6.6.0",
@@ -94,6 +97,7 @@
     "globals": "^15.15.0",
     "jsdom": "^20.0.3",
     "lovable-tagger": "^1.1.13",
+    "nodemailer": "10.6.3",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
