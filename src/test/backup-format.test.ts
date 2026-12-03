@@ -25,3 +25,15 @@ it('rejects missing image references, tampered files, invalid shapes and archive
 it('preserves a large record history without truncation',async()=>{
  const data=empty();data.outfits=Array.from({length:3000},(_,i)=>({date:'2026-12-02',items:[],style:String(i)}));const decoded=await unpackBackup(await packBackup(data,'guest',new Map()));expect(decoded.data.outfits).toHaveLength(3000);expect(decoded.data.outfits[2999].style).toBe('2999');
 });
+it('preserves legacy null outfit and favorite fields without modifying source records',async()=>{
+ const data=empty();data.outfits=[{date:'2026-12-03',items:[],avatarUrl:null,weather:null,style:null,season:null,scene:null}];
+ data.favorites=[{date:'2026-12-03',items:[],favoritedAt:'2026-12-03T00:00:00Z',scene:null,season:null,thumbnail:''}];
+ const before=JSON.stringify(data);const decoded=await unpackBackup(await packBackup(data,'legacy-account',new Map()));
+ expect(decoded.data).toEqual(data);expect(JSON.stringify(data)).toBe(before);
+});
+it('reports unsupported backup records in plain language without exposing validation internals',async()=>{
+ const data=empty();data.outfits=[{date:'bad-date',items:[]}];
+ await expect(packBackup(data,'guest',new Map())).rejects.toThrow('部分记录格式暂不支持备份');
+ const malformed=zipSync({'manifest.json':strToU8('{invalid')});
+ await expect(unpackBackup(malformed)).rejects.toThrow('备份文件信息不完整');
+});

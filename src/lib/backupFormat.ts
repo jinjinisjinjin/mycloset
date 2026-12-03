@@ -7,7 +7,9 @@ const clothing=z.object({id:label.min(1),name:label.optional(),category:label,ta
  subCategory:label.optional(),purchaseLink:z.string().max(2048).refine(s=>!s||/^https?:\/\//.test(s)).optional(),notes:text.optional(),
  size:label.optional(),material:label.optional(),season:label.optional(),color:label.optional(),colorGroup:label.optional(),scene:label.optional(),purchaseDate:label.optional()});
 const weather=z.object({temp:z.number().finite(),desc:label,icon:label});
-const outfit=z.object({date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),items:z.array(clothing).max(100),avatarUrl:image.optional(),weather:weather.optional(),style:label.optional(),season:label.optional(),scene:label.optional(),thumbnail:image.optional()});
+// Historical cloud records use null for absent optional outfit details.
+// Preserve those values in the archive instead of rewriting the user's records.
+const outfit=z.object({date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),items:z.array(clothing).max(100),avatarUrl:image.nullish(),weather:weather.nullish(),style:label.nullish(),season:label.nullish(),scene:label.nullish(),thumbnail:image.optional()});
 const favorite=outfit.pick({date:true,items:true,scene:true,season:true,thumbnail:true}).extend({favoritedAt:label.min(1)});
 const profile=z.object({name:label,bio:text.optional(),avatarUrl:image.optional(),gender:z.enum(['male','female']).optional(),height:z.number().finite().optional(),weight:z.number().finite().optional(),bodyType:label.optional(),shoulder:z.number().finite().optional(),bust:z.number().finite().optional(),waist:z.number().finite().optional(),hip:z.number().finite().optional(),styleTags:z.array(label).optional(),customStyleTags:z.array(label).optional(),customScenes:z.array(label).optional(),photoUrl:image.optional(),digitalAvatarUrl:image.optional()});
 const list=z.array(label).max(200);
@@ -19,7 +21,9 @@ export type DecodedBackup={manifest:z.infer<typeof manifestSchema>;data:BackupDa
 const MAX_BYTES=200*1024*1024;
 export async function digest(bytes:Uint8Array):Promise<string>{return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes as Uint8Array<ArrayBuffer>)),b=>b.toString(16).padStart(2,"0")).join("");}
 export async function packBackup(data:BackupData,owner:string,images:Map<string,Blob>):Promise<Uint8Array>{
- const parsed=backupDataSchema.parse(data); const bytes=strToU8(JSON.stringify(parsed));
+ const validated=backupDataSchema.safeParse(data);
+ if(!validated.success)throw new Error('部分记录格式暂不支持备份，本机数据已保留。请通过帮助与反馈导出排查信息');
+ const bytes=strToU8(JSON.stringify(validated.data));
  const files:Record<string,Uint8Array>={"data.json":bytes}; const descriptors=[]; let size=bytes.byteLength;
  for(const [id,blob] of images){
   if(!["image/png","image/jpeg","image/webp","image/gif"].includes(blob.type))throw new Error("备份中有不支持的图片格式");
@@ -40,9 +44,13 @@ export async function unpackBackup(bytes:Uint8Array):Promise<DecodedBackup>{
   if(total>MAX_BYTES)throw new Error("解压内容超过安全大小");
   return true;
  }});
- const manifest=manifestSchema.parse(JSON.parse(strFromU8(files['manifest.json']||new Uint8Array())));
+ let manifest:z.infer<typeof manifestSchema>;
+ try{manifest=manifestSchema.parse(JSON.parse(strFromU8(files['manifest.json']||new Uint8Array())));}
+ catch{throw new Error('备份文件信息不完整或格式不支持，请重新选择衣橱备份');}
  if(!files['data.json']||await digest(files['data.json'])!==manifest.dataHash)throw new Error("备份记录校验失败，文件可能不完整");
- const data=backupDataSchema.parse(JSON.parse(strFromU8(files['data.json'])));
+ let data:BackupData;
+ try{data=backupDataSchema.parse(JSON.parse(strFromU8(files['data.json'])));}
+ catch{throw new Error('备份记录格式不正确，请选择完整的衣橱备份');}
  const images=new Map<string,Blob>();
  for(const entry of manifest.images){
   const imageBytes=files['images/'+entry.id];
