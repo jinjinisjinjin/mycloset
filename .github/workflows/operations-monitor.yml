@@ -1,7 +1,7 @@
 name: Operations monitor
 on:
   schedule:
-    - cron: '3-58/5 * * * *'
+    - cron: '3-48/15 * * * *'
   workflow_dispatch:
     inputs:
       test_email:

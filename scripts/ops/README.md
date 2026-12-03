@@ -38,7 +38,7 @@ Do not copy these local network overrides to hosted runners.
 
 ## Hosted activation
 
-`operations-monitor.yml` runs every five minutes only when the repository variable
+`operations-monitor.yml` runs every fifteen minutes only when the repository variable
 `CLOSET_MONITOR_ENABLED` is `true`. Store the eight `OPS_*` connection values used
 by that workflow in GitHub Actions encrypted secrets, not repository files.
 The workflow must exist on the default branch. Scheduled runs can be delayed by
