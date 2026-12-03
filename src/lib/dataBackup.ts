@@ -2,7 +2,6 @@ import { cachedStandardSession } from "./cachedSession";
 import { getSessionItem } from "./sessionStorage";
 import { AUTH_STORAGE_KEY } from "./supabase";
 import { fetchBackupImage } from './backupImage';
-import { recordDiagnostic } from './diagnostics';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem,Directory } from '@capacitor/filesystem';
 import { sb } from './supabase';
@@ -42,8 +41,7 @@ export async function createFullBackup(password:string,onProgress:(message:strin
  const data=await mapImages(raw,async source=>{
   if(sources.has(source))return sources.get(source)!;
   onProgress(`正在保存图片 ${images.size+1}`);
-  const resolved=await resolveImageSrc(source);if(!resolved){recordDiagnostic('BACKUP_IMAGE_UNAVAILABLE');throw new Error('有图片无法读取，已停止导出，请检查网络后重试');}
-  let blob=await fetchBackupImage(resolved);
+  let blob=await fetchBackupImage(source,resolveImageSrc);
   if(blob.type==='image/jpg')blob=new Blob([blob],{type:'image/jpeg'});
   const id=await digest(new Uint8Array(await blob.arrayBuffer()));images.set(id,blob);sources.set(source,'asset://'+id);return 'asset://'+id;
  }) as BackupData;
